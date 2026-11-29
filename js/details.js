@@ -1,40 +1,61 @@
 'use strict';
-// Teil B1: Fenster "Details" (nur Ansicht) und Menü "Betriebsstellen" mit Suche.
+// Fenster "Details" (nur Ansicht) und die Zurück-Taste für alle Fenster. Suche und Auswahl: js/auswahl.js.
 // Wird nach app.js geladen und benutzt dessen Hilfen ($, el, state, store).
 
 // ---------- Zurück-Taste (Android) schließt das oberste Fenster ----------
-// Jedes showModal() legt einen Verlaufseintrag an. "Zurück" nimmt ihn wieder weg und schließt das oberste Fenster.
-const modalStack = [];
-let skipPops = 0;
+// Jedes showModal() (und die offene Karte im Hochformat) legt einen Verlaufseintrag an. "Zurück" nimmt ihn wieder weg
+// und schließt das oberste Fenster. Die Verlaufsbefehle laufen streng nacheinander: history.back() wirkt erst später,
+// deshalb wartet alles Weitere auf das zugehörige popstate (sonst geraten Menü -> Fenster durcheinander).
+const modalHistory = (function () {
+  const stack = [];          // offene Ebenen, oberste zuletzt
+  const queue = [];          // wartende Verlaufsbefehle: { type: 'push'|'back', layer }
+  let waiting = null;        // läuft gerade ein eigenes history.back()?
+  function run() {
+    while (!waiting && queue.length) {
+      const op = queue.shift();
+      try {
+        if (op.type === 'push') history.pushState({ tfModal: op.layer.id }, '');
+        else {
+          waiting = setTimeout(() => { waiting = null; run(); }, 600); // falls popstate ausbleibt
+          history.back();
+        }
+      } catch (e) { clearTimeout(waiting); waiting = null; /* ohne Verlauf weiterarbeiten */ }
+    }
+  }
+  window.addEventListener('popstate', () => {
+    if (waiting) { clearTimeout(waiting); waiting = null; run(); return; }
+    const layer = stack.pop();
+    if (layer && layer.open) layer.close();
+  });
+  return {
+    stack,
+    opened(layer) { stack.push(layer); queue.push({ type: 'push', layer }); run(); },
+    // Ebene wurde auf anderem Weg geschlossen (Kreuz, Schließen, Esc)
+    closed(layer) {
+      const i = stack.indexOf(layer);
+      if (i < 0) return;     // schon durch "Zurück" geschlossen oder schon aufgeräumt
+      stack.splice(i, 1);
+      const p = queue.findIndex(o => o.type === 'push' && o.layer === layer);
+      if (p >= 0) queue.splice(p, 1); else queue.push({ type: 'back', layer });
+      run();
+    }
+  };
+})();
 (function () {
   const origShow = HTMLDialogElement.prototype.showModal;
   HTMLDialogElement.prototype.showModal = function () {
     if (this.open) return;
     origShow.call(this);
-    modalStack.push(this);
-    try { history.pushState({ tfModal: this.id }, ''); } catch (e) { /* ohne Verlauf weiterarbeiten */ }
-  };
-  // Aufräumen, wenn ein Fenster auf anderem Weg geschlossen wurde (Kreuz, Schließen, Esc, Formular)
-  const cleanup = d => {
-    const i = modalStack.indexOf(d);
-    if (i < 0) return;            // schon durch "Zurück" geschlossen oder schon aufgeräumt
-    modalStack.splice(i, 1);
-    skipPops++;
-    try { history.back(); } catch (e) { skipPops--; }
+    modalHistory.opened(this);
   };
   const origClose = HTMLDialogElement.prototype.close;
   HTMLDialogElement.prototype.close = function (rv) {
     const was = this.open;
     origClose.call(this, rv);
-    if (was) cleanup(this);
+    if (was) modalHistory.closed(this);
   };
   // Esc und Formular-Schließen gehen am close() vorbei: dafür das close-Ereignis
-  document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => cleanup(d)));
-  window.addEventListener('popstate', () => {
-    if (skipPops > 0) { skipPops--; return; }
-    const d = modalStack.pop();
-    if (d && d.open) d.close();
-  });
+  document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => { if (!d.open) modalHistory.closed(d); }));
 })();
 
 // ---------- Hilfen ----------
@@ -43,21 +64,6 @@ const KATEGORIEN = [
   ['bahnuebergang', 'Bahnübergang'], ['signal', 'Signal'], ['rangieren', 'Rangieren'], ['sonstiges', 'Sonstiges']
 ];
 
-// Kombinierende Akzentzeichen (U+0300 bis U+036F) entfernen
-const ACCENTS = new RegExp('[' + String.fromCharCode(0x300) + '-' + String.fromCharCode(0x36f) + ']', 'g');
-// ä = ae, ö = oe, ü = ue, ß = ss; Groß/Klein egal
-function normSearch(s) {
-  return String(s || '').toLowerCase()
-    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
-    .normalize('NFD').replace(ACCENTS, '');
-}
-// Zweite, mildere Schreibweise: Umlaute einfach ohne Punkte (Brücke = Brucke), damit beides gefunden wird
-function stripSearch(s) {
-  return String(s || '').toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(ACCENTS, '');
-}
-function matchSearch(text, q) {
-  return normSearch(text).includes(normSearch(q)) || stripSearch(text).includes(stripSearch(q));
-}
 function fmtDate(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
   return m ? m[3] + '.' + m[2] + '.' + m[1] : '';
@@ -202,37 +208,4 @@ function openDetails(ril) {
   body.scrollTop = 0;
 }
 
-// ---------- Menü Betriebsstellen ----------
-function routeRils() {
-  return new Set(state.route ? state.route.stations.map(s => s.ril100) : []);
-}
-function renderBsList() {
-  const q = $('bsSearch').value.trim();
-  const onRoute = routeRils();
-  const list = $('bsList');
-  list.replaceChildren();
-  const rows = (state.net.stations || []).map(net => {
-    const p = state.personal.stations && state.personal.stations[net.ril100];
-    return { net, name: personalName(net, p), typ: stationTyp(net, p) };
-  }).filter(r => !q || matchSearch(r.name, q) || matchSearch(r.net.ril100, q));
-  rows.sort((a, b) => normSearch(a.name).localeCompare(normSearch(b.name), 'de'));
-  rows.forEach(r => {
-    const b = el('button', 'bsrow' + (onRoute.has(r.net.ril100) ? ' onroute' : ''));
-    b.type = 'button';
-    b.append(el('span', 'bsname', r.name), el('span', 'bsril', r.net.ril100));
-    if (r.typ) b.append(el('span', 'bstyp', r.typ));
-    if (onRoute.has(r.net.ril100)) b.append(el('span', 'chip', 'Route'));
-    b.onclick = () => openDetails(r.net.ril100);
-    list.append(b);
-  });
-  if (!rows.length) list.append(el('p', 'mut keine', 'Keine Betriebsstelle gefunden'));
-}
-
-$('bsBtn').onclick = () => {
-  $('bsSearch').value = '';
-  renderBsList();
-  $('bsDlg').showModal();
-};
-$('bsSearch').oninput = renderBsList;
-$('bsClose').onclick = () => $('bsDlg').close();
 $('detailClose').onclick = () => $('detailDlg').close();

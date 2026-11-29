@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Tf-Helfer</title>
 <meta name="theme-color" content="#0f151d">
 <link rel="manifest" href="manifest.webmanifest">
@@ -12,29 +12,18 @@
 </head>
 <body>
 <header class="top">
-  <strong class="brand">Tf-Helfer</strong>
-  <button id="routeBtn" class="routebtn" type="button" aria-haspopup="dialog">
-    <span class="lab">Route</span> <span id="routeName">…</span>
-  </button>
-  <div class="seg" role="group" aria-label="Darstellung">
-    <button type="button" data-set-theme="hell" aria-pressed="false">Hell</button>
-    <button type="button" data-set-theme="dunkel" aria-pressed="false">Dunkel</button>
-    <button type="button" data-set-theme="auto" aria-pressed="true">Automatisch</button>
-  </div>
-  <button id="bsBtn" type="button" aria-haspopup="dialog">Betriebsstellen</button>
-  <button id="infoBtn" type="button" aria-haspopup="dialog">Info</button>
+  <button id="routeBtn" class="routebtn" type="button" aria-haspopup="dialog"><span id="routeName">…</span></button>
+  <button id="themeBtn" class="topbtn" type="button" aria-label="Hell oder Dunkel umschalten">☾</button>
+  <button id="menuBtn" class="topbtn" type="button" aria-label="Menü" aria-haspopup="dialog">☰</button>
 </header>
 
 <main>
   <section class="mapwrap" aria-label="Karte">
     <canvas id="map" role="img" aria-label="Streckenkarte, Norden oben"></canvas>
     <div class="mapctl">
-      <button id="zin" type="button" aria-label="Vergrößern">+</button>
-      <button id="zout" type="button" aria-label="Verkleinern">−</button>
-      <button id="zall" type="button" class="wide">Gesamte Strecke</button>
-      <button id="zfollow" type="button" class="wide" aria-pressed="true">Folgen</button>
+      <button id="zfollow" type="button" aria-pressed="true" aria-label="Folgen" title="Folgen">◎</button>
     </div>
-    <button id="gpsStatus" type="button" class="gpsstat hide" aria-live="polite"></button>
+    <button id="mapClose" type="button" class="mapclose">‹ Zurück</button>
     <div id="simPanel" class="simpanel hide" aria-label="Testmodus Simulation">
       <div class="simrow">
         <button id="simPlay" type="button" class="primary">Start</button>
@@ -67,11 +56,10 @@
   </section>
 
   <section class="side" aria-label="Streckeninformationen">
-    <div id="offwarn" class="box warn hide" role="alert">
-      Nicht auf der Strecke <span id="offdist" class="offdist"></span>
-    </div>
+    <div id="offwarn" class="strip warn hide" role="alert">Nicht auf der Strecke <span id="offdist"></span></div>
+    <button id="gpsStatus" type="button" class="strip gpsstat hide" aria-live="polite"></button>
     <div id="errbox" class="box err hide" role="alert"></div>
-    <div id="remind" class="box remind hide" role="status">
+    <div id="remind" class="strip remind hide" role="status">
       <span id="remindText"></span>
       <button id="remindBtn" type="button">Sichern</button>
     </div>
@@ -87,11 +75,10 @@
       <span class="lab">Danach</span>
       <button id="afterName" class="namelink mininame" type="button" disabled>—</button>
       <span id="afterDist" class="minidist"></span>
-      <button id="afterPhone" type="button" class="phonelink invis" aria-label="Alle Rufnummern"></button>
     </div>
 
     <div class="box next">
-      <div class="lab">Entfernung bis zur nächsten Betriebsstelle</div>
+      <div class="lab">Nächste Betriebsstelle</div>
       <div id="distNext" class="big">–</div>
       <div id="nextName" class="name">–</div>
       <div id="details" class="details"></div>
@@ -100,25 +87,37 @@
     <div class="box mini past" id="lastBox">
       <span class="lab">Zuletzt</span>
       <button id="lastName" class="namelink mininame" type="button" disabled>—</button>
-      <button id="lastPhone" type="button" class="phonelink invis" aria-label="Alle Rufnummern"></button>
     </div>
 
+    <button id="mapOpen" type="button" class="mapopenbtn">Karte öffnen</button>
   </section>
 </main>
 
-<dialog id="routeDlg" aria-labelledby="routeTitle">
-  <form method="dialog" id="routeForm">
-    <h2 id="routeTitle">Route</h2>
-    <label class="fld">Start <select id="selStart"></select></label>
-    <label class="fld">Ziel <select id="selZiel"></select></label>
-    <button type="button" id="swapBtn">Richtung tauschen</button>
-    <fieldset class="via"><legend>Zwischenpunkte (optional)</legend><div id="viaList"></div></fieldset>
-    <p id="routeErr" class="errtxt" role="alert"></p>
-    <div class="actions">
-      <button type="button" id="routeCancel">Abbrechen</button>
-      <button type="submit" id="routeOk" class="primary">Übernehmen</button>
+<dialog id="routeDlg" class="fulldlg" aria-labelledby="routeTitle">
+  <div class="dhd"><h2 id="routeTitle">Route wählen</h2><button id="routeCancel" type="button" class="closex" aria-label="Schließen">✕</button></div>
+  <div class="dbody">
+    <div id="routeFields" class="rfields"></div>
+    <div class="btnrow">
+      <button type="button" id="addVia">+ Zwischenpunkt</button>
+      <button type="button" id="swapBtn" aria-label="Start und Ziel tauschen">⇄ Tauschen</button>
     </div>
-  </form>
+    <div id="routeErr" class="errtxt" role="alert"></div>
+    <div class="btnrow"><button type="button" id="routeOk" class="primary">Übernehmen</button></div>
+    <section id="recentRoutesSec" class="dsec"><h3>Letzte Routen</h3><div id="recentRoutes" class="bslist"></div></section>
+  </div>
+</dialog>
+
+<dialog id="pickDlg" class="fulldlg" aria-labelledby="pickTitle">
+  <div class="dhd"><h2 id="pickTitle">Betriebsstelle wählen</h2><button id="pickClose" type="button" class="closex" aria-label="Schließen">✕</button></div>
+  <div class="picktop">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tabSuche" aria-selected="true">Suche</button>
+      <button type="button" role="tab" id="tabStrecke" aria-selected="false">Nach Strecke</button>
+    </div>
+    <input id="pickSearch" type="search" class="search" placeholder="Name oder Ril 100" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Suche nach Name oder Ril 100">
+    <div id="pickStrecken" class="schips hide" role="group" aria-label="Strecke wählen"></div>
+  </div>
+  <div id="pickList" class="dbody bslist"></div>
 </dialog>
 
 <dialog id="detailDlg" class="bigdlg" aria-labelledby="detailTitle">
@@ -126,18 +125,23 @@
   <div id="detailBody" class="dbody"></div>
 </dialog>
 
-<dialog id="bsDlg" class="bigdlg" aria-labelledby="bsTitle">
-  <div class="dhd"><h2 id="bsTitle">Betriebsstellen</h2><button id="bsClose" type="button" class="closex" aria-label="Schließen">✕</button></div>
-  <div class="dbody">
-    <input id="bsSearch" type="search" class="search" placeholder="Name oder Ril 100" autocomplete="off" aria-label="Suche nach Name oder Ril 100">
-    <div id="bsList" class="bslist"></div>
+<dialog id="menuDlg" aria-label="Menü">
+  <div class="menu">
+    <button type="button" id="bsBtn">Betriebsstellen</button>
+    <button type="button" id="zall">Gesamte Strecke</button>
+    <div class="fld"><span>Schrift</span>
+      <div class="seg" role="group" aria-label="Schriftgröße">
+        <button type="button" data-set-fs="klein" aria-pressed="false">Klein</button>
+        <button type="button" data-set-fs="mittel" aria-pressed="true">Mittel</button>
+        <button type="button" data-set-fs="gross" aria-pressed="false">Groß</button>
+      </div>
+    </div>
+    <button type="button" id="menuGps">GPS einschalten</button>
+    <label class="fld check"><span>Testmodus (Simulation, nur für den PC)</span><input type="checkbox" id="testMode"></label>
+    <button type="button" id="menuDaten">Sichern / Laden</button>
+    <button type="button" id="infoBtn">Info</button>
+    <button type="button" id="menuClose" class="primary">Schließen</button>
   </div>
-</dialog>
-
-<dialog id="phoneDlg" aria-labelledby="phoneTitle">
-  <h2 id="phoneTitle">Rufnummern</h2>
-  <div id="phoneList"></div>
-  <div class="actions"><button type="button" id="phoneClose" class="primary">Schließen</button></div>
 </dialog>
 
 <dialog id="confirmDlg" aria-labelledby="confirmTitle">
@@ -159,11 +163,11 @@
     <p id="gpsInfo" class="gpsline" role="status"></p>
     <p id="gpsHelp" class="mut hide"></p>
   </section>
-  <div class="fld"><span>Schrift</span>
-    <div class="seg" role="group" aria-label="Schriftgröße">
-      <button type="button" data-set-fs="klein" aria-pressed="false">Klein</button>
-      <button type="button" data-set-fs="mittel" aria-pressed="true">Mittel</button>
-      <button type="button" data-set-fs="gross" aria-pressed="false">Groß</button>
+  <div class="fld"><span>Darstellung</span>
+    <div class="seg" role="group" aria-label="Darstellung">
+      <button type="button" data-set-theme="hell" aria-pressed="false">Hell</button>
+      <button type="button" data-set-theme="dunkel" aria-pressed="false">Dunkel</button>
+      <button type="button" data-set-theme="auto" aria-pressed="true">Automatisch</button>
     </div>
   </div>
   <div class="fld"><span>Hintergrundkarte</span>
@@ -172,12 +176,11 @@
       <button type="button" data-set-bg="aus" aria-pressed="false">Aus</button>
     </div>
   </div>
-  <label class="fld"><span>Testmodus (Simulation, nur für den PC)</span><input type="checkbox" id="testMode"></label>
-  <p class="mut">Es ist immer nur eine Positionsquelle aktiv: GPS oder Testmodus.</p>
+  <p class="mut">Es ist immer nur eine Positionsquelle aktiv: GPS oder Testmodus (im Menü ☰).</p>
   <p>Kartendaten: © OpenStreetMap contributors (ODbL).</p>
   <p>Hintergrundkarte (Länder, Küsten, Flüsse, Städte): Natural Earth, gemeinfrei (naturalearthdata.com).</p>
-  <section class="datasec" aria-label="Daten auf dem Tablet">
-    <h3>Daten auf dem Tablet</h3>
+  <section class="datasec" id="datenSec" aria-label="Daten auf dem Gerät">
+    <h3>Daten auf dem Gerät</h3>
     <p id="dataInfo" class="mut"></p>
     <div class="btnrow">
       <button type="button" id="btnSichern">Sichern</button>
@@ -207,8 +210,10 @@
 <script src="js/sim.js"></script>
 <script src="js/gps.js"></script>
 <script src="js/storage.js"></script>
+<script src="js/suche.js"></script>
 <script src="js/app.js"></script>
 <script src="js/details.js"></script>
+<script src="js/auswahl.js"></script>
 <script src="js/daten.js"></script>
 <script src="js/update.js"></script>
 </body>

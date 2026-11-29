@@ -55,9 +55,18 @@ function applyTheme(t) {
   if (t === 'hell' || t === 'dunkel') root.dataset.theme = t; else { delete root.dataset.theme; t = 'auto'; }
   themeBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setTheme === t)));
   store.set('tf.theme', t);
+  themeIcon();
   map.redraw();
 }
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => map.redraw());
+// Ist die Anzeige gerade dunkel? (gewählt oder "Automatisch" nach System)
+function isDark() {
+  const t = document.documentElement.dataset.theme;
+  return t ? t === 'dunkel' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+// Kleine Taste oben: zeigt, wohin sie umschaltet
+function themeIcon() { $('themeBtn').textContent = isDark() ? '☀' : '☾'; }
+$('themeBtn').onclick = () => applyTheme(isDark() ? 'hell' : 'dunkel');
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { themeIcon(); map.redraw(); });
 
 // ---------- Karte und Positionsquellen ----------
 // Zwei Quellen mit demselben Ausgang: Simulation (Testmodus, nur PC) und GPS. Beide rufen onFix(wert, quelle) auf.
@@ -167,7 +176,7 @@ function updateQuality() {
   const pr = state.proj;
   const off = q === 'ok' && !!pr && pr.off > OFF_ROUTE_M;
   $('offwarn').classList.toggle('hide', !off);
-  if (off) setText($('offdist'), 'Abstand zur Strecke: ' + fmtDist(pr.off));
+  if (off) setText($('offdist'), '· Abstand ' + fmtDist(pr.off));
 }
 
 function isMoving() {
@@ -204,6 +213,7 @@ function updateGpsUi() {
   const on = state.source === 'gps';
   const stopped = on && !gps.running;   // z. B. Zugriff verweigert
   setText($('gpsBtn'), stopped ? 'Erneut versuchen' : on ? 'GPS ausschalten' : 'GPS einschalten');
+  setText($('menuGps'), $('gpsBtn').textContent);
   $('gpsBtn').classList.toggle('primary', !on || stopped);
   const line = $('gpsInfo'), help = $('gpsHelp');
   let text = 'GPS ist aus.', bad = false, hint = '';
@@ -242,32 +252,11 @@ async function gpsAutostart() {
 }
 
 // ---------- Anzeige rechts ----------
-// Anzeige des Hauptnummer: "<Langwahl oder Nummer> (<Bezeichnung>)"
-function phoneMain(ph) {
-  const n = ph.langwahl || ph.nummer || ph.kurzwahl || '';
-  return ph.bezeichnung ? n + ' (' + ph.bezeichnung + ')' : n;
-}
-function phoneList(ril) {
-  const p = state.personal.stations && state.personal.stations[ril];
-  return ((p && p.phones) || []).filter(x => x.kurzwahl || x.langwahl || x.nummer);
-}
+// Auf der Hauptseite stehen nur Name, Entfernung und Zs 2. Rufnummern, Strecke und Angaben stehen in "Details".
 // Strecken-Nummern einer Betriebsstelle (Streckenbuch/Autor), ohne Verweise
 function streckeNummern(ril) {
   const p = state.personal.stations && state.personal.stations[ril];
   return ((p && p.strecke) || []).map(x => String(x.nummer)).filter(Boolean);
-}
-// Strecke, auf der die Route an dieser Betriebsstelle läuft: die Nummer, die die Betriebsstelle mit ihrem Vorgänger
-// (am Anfang mit dem Nachfolger) auf der Route gemeinsam hat. Sonst alle Nummern der Betriebsstelle.
-function routeStrecken(idx) {
-  const st = state.route ? state.route.stations : [];
-  if (idx == null || !st[idx]) return [];
-  const own = streckeNummern(st[idx].ril100);
-  for (const j of [idx - 1, idx + 1]) {
-    if (!st[j]) continue;
-    const common = own.filter(x => streckeNummern(st[j].ril100).includes(x));
-    if (common.length) return common;
-  }
-  return own;
 }
 // Woher stammt ein Eintrag? "Strecke 100 · BZ Nord" (weitere Herkunft, wenn derselbe Eintrag auch aus anderer Strecke kam)
 function herkunftText(rec) {
@@ -292,51 +281,16 @@ function verweisTexte(p) {
   if (mehr.length) out.push('Weitere Angaben in Strecke ' + mehr.join(', ') + ': noch nicht geladen');
   return out;
 }
-function detailRows(ril, idx) {
+// Zs 2 der Hauptanzeige, kompakt: je Signal-Standort eine Gruppe mit allen Buchstaben (Details zeigt die volle Liste)
+function zsGroups(ril) {
   const p = state.personal.stations && state.personal.stations[ril];
-  const rows = [];
-  if (!p) return rows;
-  const strecke = idx != null ? routeStrecken(idx) : streckeNummern(ril);
-  if (strecke.length) rows.push({ label: 'Strecke', items: [{ text: strecke.join(', ') }] });
-  verweisTexte(p).forEach(t => rows.push({ label: 'Hinweis', items: [{ text: t }] }));
-  const list = phoneList(ril);
-  const ph = list.find(x => x.haupt);
-  if (ph) rows.push({ label: 'Rufnummer', phone: list.length > 1 || !!(ph.kurzwahl || ph.zustaendigkeit), items: [{ text: phoneMain(ph) }] });
-  else if (list.length) rows.push({ label: 'Rufnummer', phone: true, items: [{ text: 'Keine Hauptnummer gewählt (' + list.length + ' Nummern)' }] });
-  const zs = (p.zs2 || []).filter(z => z.buchstabe || z.richtung);
-  if (zs.length) {
-    // Auf der Hauptkarte kompakt: je Signal-Standort eine Zeile mit allen Buchstaben (Details zeigt die volle Liste)
-    const groups = [];
-    zs.forEach(z => {
-      let g = groups.find(x => x.standort === (z.standort || ''));
-      if (!g) { g = { zs: true, standort: z.standort || '', chips: [] }; groups.push(g); }
-      g.chips.push({ b: z.buchstabe, r: z.richtung });
-    });
-    rows.push({ label: 'Mögliche Zs 2', items: groups });
-  }
-  // Hauptkarte: nur Angaben mit sichtbar = "haupt" (Standard: Geschwindigkeit). Der Rest kommt später in "Details".
-  const hw = (p.angaben || []).filter(a => a.sichtbar === 'haupt' && (a.titel || a.text));
-  // Jede Zeile des Textes wird eine eigene Listenzeile
-  if (hw.length) rows.push({ label: 'Hinweise', items: hw.map(a => ({ title: a.titel, lines: String(a.text || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean) })) });
-  return rows;
-}
-
-function showPhones(ril, name) {
-  $('phoneTitle').textContent = 'Rufnummern – ' + name;
-  const box = $('phoneList');
-  box.replaceChildren();
-  const list = phoneList(ril);
-  list.forEach(ph => {
-    const d = el('div', 'prow');
-    d.append(el('b', '', (ph.bezeichnung || 'Rufnummer') + (ph.haupt ? ' ★' : '')));
-    [['Kurzwahl', ph.kurzwahl], ['Langwahl', ph.langwahl], ['Nummer', ph.nummer], ['Zuständigkeit', ph.zustaendigkeit]]
-      .forEach(([l, v]) => { if (v) { const r = el('div', 'pline'); r.append(el('span', 'mut', l), el('span', '', v)); d.append(r); } });
-    const hk = herkunftText(ph);
-    if (hk) d.append(el('div', 'herk', hk));
-    box.append(d);
+  const groups = [];
+  ((p && p.zs2) || []).filter(z => z.buchstabe || z.richtung).forEach(z => {
+    let g = groups.find(x => x.standort === (z.standort || ''));
+    if (!g) { g = { standort: z.standort || '', chips: [] }; groups.push(g); }
+    g.chips.push({ b: z.buchstabe, r: z.richtung });
   });
-  if (!list.length) box.append(el('div', 'mut', 'Keine Rufnummern hinterlegt.'));
-  $('phoneDlg').showModal();
+  return groups;
 }
 
 // Wie viele Betriebsstellen sind passiert? Gerechnet wird aus der Lage entlang der Strecke,
@@ -354,36 +308,25 @@ function updatePassed(s) {
 // Text nur ändern, wenn er sich wirklich ändert (sonst wird der Textknoten bei jedem Wert ersetzt)
 function setText(e, text) { if (e.textContent !== text) e.textContent = text; }
 
-// Kompakte Blöcke "Zuletzt" und "Danach": Name, (Entfernung), Hauptnummer.
-// WICHTIG: Schaltflächen und Verweise werden NICHT bei jedem Positionswert neu gebaut. Sonst verschwindet der Knopf zwischen
-// Drücken und Loslassen, und der Klick geht verloren. Name, Telefon und Klick werden nur gesetzt, wenn sich die
-// Betriebsstelle oder die Hauptnummer ändert; bei jedem Wert ändert sich nur der Entfernungstext.
+// Kompakte Blöcke "Zuletzt" (Name) und "Danach" (Name, Entfernung).
+// WICHTIG: Schaltflächen werden NICHT bei jedem Positionswert neu gebaut. Sonst verschwindet der Knopf zwischen
+// Drücken und Loslassen, und der Klick geht verloren. Name und Klick werden nur gesetzt, wenn sich die
+// Betriebsstelle ändert; bei jedem Wert ändert sich nur der Entfernungstext.
 function setMini(prefix, stn, dist) {
-  const nm = $(prefix + 'Name'), btn = $(prefix + 'Phone');
-  const list = stn ? phoneList(stn.ril100) : [];
-  const ph = list.find(x => x.haupt);
-  const key = stn ? stn.ril100 + '|' + (ph ? phoneMain(ph) : '') : '';
+  const nm = $(prefix + 'Name');
+  const key = stn ? stn.ril100 + '|' + stn.name : '';
   if (nm.dataset.key !== key) {
     nm.dataset.key = key;
     nm.textContent = stn ? stn.name : '—';
     nm.disabled = !stn;
     nm.onclick = stn ? () => openDetails(stn.ril100) : null;
-    btn.classList.toggle('invis', !ph);   // Platz bleibt reserviert, damit die Blöcke nicht springen
-    btn.tabIndex = ph ? 0 : -1;
-    if (ph) {
-      btn.textContent = '☎ ' + phoneMain(ph);
-      btn.onclick = () => showPhones(stn.ril100, stn.name);
-    } else {
-      btn.textContent = '';
-      btn.onclick = null;
-    }
   }
   const d = $(prefix + 'Dist');
   if (d) setText(d, stn && dist != null ? fmtDist(dist) : '');
 }
 
-// Hauptblock: Name der nächsten Betriebsstelle und die Zeilen darunter (Strecke, Rufnummer, Zs 2, Hinweise)
-function buildMain(nx, rows) {
+// Hauptblock: Name der nächsten Betriebsstelle und darunter Zs 2
+function buildMain(nx, groups) {
   const det = $('details'), nn = $('nextName');
   det.replaceChildren();
   nn.replaceChildren();
@@ -393,49 +336,19 @@ function buildMain(nx, rows) {
     nb.onclick = () => openDetails(nx.ril100);
     nn.append(nb);
   } else nn.textContent = 'Ziel erreicht';
-  for (const row of rows) {
-    const d = el('div', 'drow');
-    const head = el('div', 'dhead');
-    head.append(el('span', 'lab', row.label));
-    if (row.phone) {
-      const b = el('button', 'phonebtn', '☎');
-      b.type = 'button'; b.setAttribute('aria-label', 'Alle Rufnummern');
-      b.onclick = () => showPhones(nx.ril100, nx.name);
-      head.append(b);
-    }
-    d.append(head);
-    for (const it of row.items) {
-      if (it.lines) {
-        const hb = el('div', 'hblock');
-        if (it.title) hb.append(el('b', 'htitle', it.title));
-        if (it.lines.length) {
-          const ul = el('ul', 'hl');
-          it.lines.forEach(l => ul.append(el('li', '', l)));
-          hb.append(ul);
-        }
-        d.append(hb);
-        continue;
-      }
-      if (it.zs) {
-        const zr = el('div', 'zsrow');
-        if (it.standort) zr.append(el('span', 'zsst', it.standort + ':'));
-        it.chips.forEach(ch => {
-          const sp = el('span', 'zsc');
-          if (ch.b) sp.append(el('span', 'chip', ch.b));
-          if (ch.r) sp.append(' ' + ch.r);
-          zr.append(sp);
-        });
-        d.append(zr);
-        continue;
-      }
-      const v = el('div', 'dval');
-      if (it.chip) v.append(el('span', 'chip', it.chip));
-      if (it.title) v.append(el('b', 'htitle', it.title));
-      if (it.text) v.append(el('span', '', it.text));
-      d.append(v);
-    }
-    det.append(d);
-  }
+  if (!groups.length) return;
+  det.append(el('span', 'lab zshead', 'Mögliche Zs 2'));
+  groups.forEach(g => {
+    const zr = el('div', 'zsrow');
+    if (g.standort) zr.append(el('span', 'zsst', g.standort + ':'));
+    g.chips.forEach(ch => {
+      const sp = el('span', 'zsc');
+      if (ch.b) sp.append(el('span', 'chip', ch.b));
+      if (ch.r) sp.append(' ' + ch.r);
+      zr.append(sp);
+    });
+    det.append(zr);
+  });
 }
 
 // Signatur des aufgebauten Hauptblocks: nur wenn sie sich ändert (andere Betriebsstelle, geänderte Daten), wird neu gebaut
@@ -457,14 +370,14 @@ function render() {
   setMini('last', last, null);
   setMini('after', after, after ? after.s - s : null);
   setText($('distNext'), nx ? fmtDist(nx.s - s) : fmtDist(0));
-  const rows = nx ? detailRows(nx.ril100, state.passed) : [];
-  const sig = (nx ? nx.ril100 : 'ziel') + '|' + state.passed + '|' + JSON.stringify(rows);
-  if (sig !== mainSig) { mainSig = sig; buildMain(nx, rows); }
+  const groups = nx ? zsGroups(nx.ril100) : [];
+  const sig = (nx ? nx.ril100 : 'ziel') + '|' + state.passed + '|' + JSON.stringify(groups);
+  if (sig !== mainSig) { mainSig = sig; buildMain(nx, groups); }
   const zielSt = r.stations[r.stations.length - 1];
   // Entfernung bis Ziel nur zeigen, wenn die nächste Betriebsstelle nicht schon das Ziel ist
   $('goalBox').classList.toggle('invis', !nx || nx === zielSt); // Platz bleibt erhalten, damit nichts springt
   setText($('distGoal'), fmtDist(r.total - s));
-  setText($('goalName'), zielSt.name + ' – ' + zielSt.ril100);
+  setText($('goalName'), zielSt.name);
 
   updateQuality(); // "Nicht auf der Strecke" und grau/aktuell je nach Signal
 
@@ -500,55 +413,9 @@ function applyRoute(sel) {
   return null;
 }
 
-function fillRouteDialog() {
-  const st = state.net.stations;
-  for (const id of ['selStart', 'selZiel']) {
-    const sel = $(id);
-    sel.replaceChildren();
-    st.forEach(s => { const o = el('option', '', s.name + ' – ' + s.ril100); o.value = s.ril100; sel.append(o); });
-  }
-  $('selStart').value = state.sel.start;
-  $('selZiel').value = state.sel.ziel;
-  renderVia(state.sel.via);
-  $('routeErr').textContent = '';
-}
-function renderVia(checked) {
-  const box = $('viaList');
-  box.replaceChildren();
-  const a = $('selStart').value, b = $('selZiel').value;
-  state.net.stations.forEach(s => {
-    if (s.ril100 === a || s.ril100 === b) return;
-    const lab = el('label');
-    const cb = document.createElement('input');
-    cb.type = 'checkbox'; cb.value = s.ril100; cb.checked = checked.includes(s.ril100);
-    lab.append(cb, el('span', '', s.name + ' – ' + s.ril100));
-    box.append(lab);
-  });
-}
-function checkedVia() { return [...document.querySelectorAll('#viaList input:checked')].map(c => c.value); }
-
-$('routeBtn').onclick = () => { fillRouteDialog(); $('routeDlg').showModal(); };
-$('selStart').onchange = $('selZiel').onchange = () => renderVia(checkedVia());
-$('swapBtn').onclick = () => {
-  const a = $('selStart').value; $('selStart').value = $('selZiel').value; $('selZiel').value = a;
-  renderVia(checkedVia());
-};
-$('routeCancel').onclick = () => $('routeDlg').close();
-$('routeForm').onsubmit = e => {
-  e.preventDefault();
-  const err = applyRoute({ start: $('selStart').value, ziel: $('selZiel').value, via: checkedVia() });
-  if (err) {
-    $('routeErr').textContent = err === 'same' ? 'Start und Ziel dürfen nicht gleich sein.' :
-      err === 'nopath' ? 'Zwischen diesen Betriebsstellen gibt es keine Verbindung in den Daten.' : 'Bitte Start und Ziel wählen.';
-    return;
-  }
-  $('routeDlg').close();
-};
-
 // ---------- Bedienelemente ----------
-$('zin').onclick = () => map.zoomIn();
-$('zout').onclick = () => map.zoomOut();
-$('zall').onclick = () => map.showAll();
+// "Gesamte Strecke" steht im Menü; im Hochformat wird dazu die Karte geöffnet
+$('zall').onclick = () => { $('menuDlg').close(); if (isPortrait()) openMap(); map.showAll(); };
 $('zfollow').onclick = () => map.setFollow();
 // "Folgen" zeigt an, ob die Karte der Position folgt (nach einer Geste oder "Gesamte Strecke" ist es aus)
 map.onViewChange = () => $('zfollow').setAttribute('aria-pressed', String(map.isFollowing()));
@@ -576,9 +443,33 @@ bgBtns.forEach(b => { b.onclick = () => applyBg(b.dataset.setBg); });
 
 // Testmodus: nur auf Wunsch (PC), standardmäßig aus, wird nicht gespeichert. Er schaltet das GPS aus (nur eine Quelle).
 $('testMode').onchange = e => setSource(e.target.checked ? 'sim' : 'none');
-$('infoBtn').onclick = () => $('infoDlg').showModal();
+// ---------- Menü ☰ ----------
+$('menuBtn').onclick = () => { updateGpsUi(); $('menuDlg').showModal(); };
+$('menuClose').onclick = () => $('menuDlg').close();
+$('menuDlg').addEventListener('click', e => { if (e.target === $('menuDlg')) $('menuDlg').close(); }); // Tippen daneben schließt
+$('menuGps').onclick = () => { $('gpsBtn').click(); if (state.source !== 'gps') return; $('menuDlg').close(); };
+$('infoBtn').onclick = () => { $('menuDlg').close(); $('infoDlg').showModal(); };
+$('menuDaten').onclick = () => { $('infoBtn').click(); $('datenSec').scrollIntoView(); };
 $('infoClose').onclick = () => $('infoDlg').close();
-$('phoneClose').onclick = () => $('phoneDlg').close();
+
+// ---------- Karte im Hochformat ----------
+// Standard: zugeklappt (die Anzeige hat den ganzen Schirm). "Karte öffnen" zeigt sie bildschirmfüllend. Die Wahl wird gemerkt.
+// Im Querformat liegt die Karte immer links; die Regeln stehen in style.css (orientation).
+function isPortrait() { return window.matchMedia('(orientation: portrait)').matches; }
+// Die offene Karte verhält sich bei der Zurück-Taste wie ein Fenster (siehe Verlauf in details.js)
+const mapLayer = {
+  id: 'karte', open: false,
+  close() { if (!this.open) return; this.open = false; document.body.classList.remove('mapopen'); store.set('tf.map', 'zu'); modalHistory.closed(this); }
+};
+function openMap() {
+  if (mapLayer.open) return;
+  mapLayer.open = true;
+  document.body.classList.add('mapopen');
+  store.set('tf.map', 'offen');
+  modalHistory.opened(mapLayer);
+}
+$('mapOpen').onclick = openMap;
+$('mapClose').onclick = () => mapLayer.close();
 
 $('simPlay').onclick = () => {
   if (!state.route) return;
@@ -652,6 +543,7 @@ async function init() {
   updateGpsUi();
   if (typeof datenInit === 'function') datenInit();
   gpsAutostart();
+  if (store.get('tf.map') === 'offen' && isPortrait()) openMap();
 }
 window.tf = { state, sim, gps, map, clock, onFix, setSource, applyRoute, fmtDist, updateQuality }; // zum Testen in der Konsole
 init();

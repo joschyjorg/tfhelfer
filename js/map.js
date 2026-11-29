@@ -175,6 +175,8 @@ function createMap(canvas, getColors) {
     });
     const dots = items.filter(it => it.inside).map(it => ({ it, r: { x0: it.q[0] - DOT_R, x1: it.q[0] + DOT_R, y0: it.q[1] - DOT_R, y1: it.q[1] + DOT_R } }));
     const fixed = controlRects();
+    fixed.push({ x0: 0, x1: 16 + w * 0.3, y0: h - 54, y1: h });   // Maßstab unten links
+    fixed.push({ x0: w - 44, x1: w, y0: 0, y1: 56 });             // Nordpfeil oben rechts
     if (st.pos) { const q = px(st.pos.lat, st.pos.lon); fixed.push({ x0: q[0] - 30, x1: q[0] + 30, y0: q[1] - 30, y1: q[1] + 30 }); }
     const prio = it => (it.i === 0 || it.i === n - 1 || it.i === f || it.i === f + 1) ? 0 : (PRIO_TYP[it.s.typ] || 3);
     const order = items.filter(it => it.inside).sort((a, b) => prio(a) - prio(b) || Math.abs(a.i - f) - Math.abs(b.i - f));
@@ -185,7 +187,10 @@ function createMap(canvas, getColors) {
         { pos: 'right', r: { x0: x + 14, x1: x + 14 + tw, y0: y - LABEL_H / 2, y1: y + LABEL_H / 2 } },
         { pos: 'left', r: { x0: x - 14 - tw, x1: x - 14, y0: y - LABEL_H / 2, y1: y + LABEL_H / 2 } },
         { pos: 'top', r: { x0: x - tw / 2, x1: x + tw / 2, y0: y - 14 - LABEL_H, y1: y - 14 } },
-        { pos: 'bottom', r: { x0: x - tw / 2, x1: x + tw / 2, y0: y + 14, y1: y + 14 + LABEL_H } }
+        { pos: 'bottom', r: { x0: x - tw / 2, x1: x + tw / 2, y0: y + 14, y1: y + 14 + LABEL_H } },
+        // weiter weg (am Pfeil vorbei), wenn auf schmalen Karten direkt neben dem Punkt kein Platz ist
+        { pos: 'top', r: { x0: x - tw / 2, x1: x + tw / 2, y0: y - 34 - LABEL_H, y1: y - 34 } },
+        { pos: 'bottom', r: { x0: x - tw / 2, x1: x + tw / 2, y0: y + 34, y1: y + 34 + LABEL_H } }
       ];
       const free = r => r.x0 >= 2 && r.x1 <= w - 2 && r.y0 >= 2 && r.y1 <= h - 2 &&
         !placed.some(p => hit(r, p, GAP)) && !fixed.some(p => hit(r, p, 2)) && !dots.some(d => d.it !== it && hit(r, d.r, 1));
