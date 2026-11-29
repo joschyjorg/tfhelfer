@@ -18,7 +18,7 @@ const Suche = (() => {
   // entries: [{ ril, name, ... }] -> alphabetisch sortiert, mit vorbereiteten Suchtexten
   function index(entries) {
     const coll = new Intl.Collator('de');
-    return entries.map(e => Object.assign({}, e, { n: norm(e.name), m: strip(e.name), r: norm(e.ril) }))
+    return entries.map(e => Object.assign({}, e, { n: norm(e.name), m: strip(e.name), r: /^TMP-/.test(e.ril) ? '' : norm(e.ril) }))
       .sort((a, b) => coll.compare(a.n, b.n) || coll.compare(a.r, b.r));
   }
   const WORD_SEP = /[\s\-\/(),.]/;

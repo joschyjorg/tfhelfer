@@ -133,7 +133,8 @@ function openDetails(ril) {
 
   // Kopf
   const head = el('div', 'dhead2');
-  head.append(infoRow('Ril 100', ril));
+  head.append(infoRow('Ril 100', rilText(ril) || 'noch unbekannt'));
+  if (net.ungefaehr) head.append(infoRow('Lage', 'Position ungefähr'));
   const typ = stationTyp(net, p);
   if (typ) head.append(infoRow('Typ', typ));
   const strecke = ((p && p.strecke) || []).filter(x => x.nummer)

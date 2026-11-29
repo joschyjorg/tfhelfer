@@ -251,6 +251,9 @@ async function gpsAutostart() {
   } catch (e) { /* ohne Permissions-API nur per Knopf */ }
 }
 
+// Vorläufige Schlüssel ("TMP-...", echte Ril 100 noch unbekannt) werden nie als Ril 100 angezeigt
+function rilText(ril) { return /^TMP-/.test(ril || '') ? '' : ril; }
+
 // ---------- Anzeige rechts ----------
 // Auf der Hauptseite stehen nur Name, Entfernung und Zs 2. Rufnummern, Strecke und Angaben stehen in "Details".
 // Strecken-Nummern einer Betriebsstelle (Streckenbuch/Autor), ohne Verweise
@@ -331,7 +334,7 @@ function buildMain(nx, groups) {
   det.replaceChildren();
   nn.replaceChildren();
   if (nx) {
-    const nb = el('button', 'namelink', nx.name + ' – ' + nx.ril100);
+    const nb = el('button', 'namelink', rilText(nx.ril100) ? nx.name + ' – ' + nx.ril100 : nx.name);
     nb.type = 'button';
     nb.onclick = () => openDetails(nx.ril100);
     nn.append(nb);

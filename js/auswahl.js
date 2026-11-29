@@ -20,7 +20,7 @@ function shortTyp(net, p) { return (p && p.typ && p.typ.value) || net.typ || '';
 function stationEntries() {
   return state.net.stations.map(net => {
     const p = state.personal.stations && state.personal.stations[net.ril100];
-    return { ril: net.ril100, name: personalName(net, p), typ: shortTyp(net, p), strecken: streckeNummern(net.ril100) };
+    return { ril: net.ril100, name: personalName(net, p), typ: shortTyp(net, p), strecken: streckeNummern(net.ril100), ungefaehr: !!net.ungefaehr };
   });
 }
 
@@ -36,7 +36,7 @@ function pickRow(e, onRoute) {
   b.type = 'button';
   b.dataset.ril = e.ril;
   b.append(el('span', 'bsname', e.name));
-  const meta = [e.typ, e.strecken.length ? 'Strecke ' + e.strecken.join(', ') : '', e.ril].filter(Boolean).join(' · ');
+  const meta = [e.typ, e.strecken.length ? 'Strecke ' + e.strecken.join(', ') : '', rilText(e.ril), e.ungefaehr ? 'Position ungefähr' : ''].filter(Boolean).join(' · ');
   b.append(el('span', 'bsmeta', meta));
   return b;
 }

@@ -2,7 +2,7 @@
 // Service Worker: macht die App offline startfähig.
 // VERSION wird beim Bauen des Pakets (tools/paket_bauen.py) auf einen neuen Wert gesetzt, also bei jeder Veröffentlichung neu.
 // Dadurch bekommt jede Veröffentlichung einen frischen Cache; alte Caches werden gelöscht.
-const VERSION = '20261129-193552';
+const VERSION = '20261129-195033';
 const CACHE = 'tf-helfer-' + VERSION;
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest', 'network.json', 'hintergrund.json',
