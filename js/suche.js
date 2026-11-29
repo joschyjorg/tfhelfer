@@ -28,18 +28,21 @@ const Suche = (() => {
     }
     return false;
   }
-  // Treffer: erst die, bei denen ein Wort (oder die Ril 100) mit der Eingabe beginnt, dann die übrigen; je alphabetisch
+  // Treffer in drei Gruppen, je alphabetisch: 1. der Name BEGINNT mit der Eingabe, 2. ein anderes Wort des Namens
+  // (oder die Ril 100) beginnt damit, 3. die Eingabe kommt irgendwo sonst vor
   function search(idx, query) {
     const raw = String(query || '').trim();
     if (!raw) return idx;
     const qn = norm(raw), qm = strip(raw);
-    const first = [], rest = [];
+    const start = [], word = [], rest = [];
     for (const e of idx) {
       const inName = e.n.includes(qn) || e.m.includes(qm), inRil = e.r.includes(qn);
       if (!inName && !inRil) continue;
-      if (e.r.startsWith(qn) || atWordStart(e.n, qn) || atWordStart(e.m, qm)) first.push(e); else rest.push(e);
+      if (e.n.startsWith(qn) || e.m.startsWith(qm)) start.push(e);
+      else if (e.r.startsWith(qn) || atWordStart(e.n, qn) || atWordStart(e.m, qm)) word.push(e);
+      else rest.push(e);
     }
-    return first.concat(rest);
+    return start.concat(word, rest);
   }
 
   // ---------- Netz ----------
