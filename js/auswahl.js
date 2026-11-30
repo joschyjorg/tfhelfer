@@ -20,7 +20,7 @@ function shortTyp(net, p) { return (p && p.typ && p.typ.value) || net.typ || '';
 function stationEntries() {
   return state.net.stations.map(net => {
     const p = state.personal.stations && state.personal.stations[net.ril100];
-    return { ril: net.ril100, name: personalName(net, p), typ: shortTyp(net, p), strecken: streckeNummern(net.ril100), ungefaehr: !!net.ungefaehr };
+    return { ril: net.ril100, name: personalName(net, p), typ: shortTyp(net, p), strecken: streckeKennungen(net.ril100), ungefaehr: !!net.ungefaehr };
   });
 }
 
@@ -87,7 +87,7 @@ function streckenMap() {
   const st = (state.personal && state.personal.stations) || {};
   for (const ril of Object.keys(st)) {
     if (!pick.byRil.has(ril)) continue;
-    for (const nr of streckeNummern(ril)) {
+    for (const nr of streckeKennungen(ril)) {
       if (!m.has(nr)) m.set(nr, []);
       m.get(nr).push(ril);
     }

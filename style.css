@@ -258,5 +258,6 @@ dialog h2{margin:0 0 10px;font-size:1.5em}
 .tournr{font-size:1.25em}
 .tourkm{grid-column:2;grid-row:1;align-self:center;font-weight:700;white-space:nowrap}
 .tourab{grid-column:1 / -1;overflow-wrap:anywhere}
+.tourauch{grid-column:1 / -1;color:var(--mut);font-weight:600;font-size:.92em;overflow-wrap:anywhere;margin-top:2px}
 .tourlist li.ohne{border-style:dashed}
 .tourlist li.ohne .tournr{color:var(--mut)}

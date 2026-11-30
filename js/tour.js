@@ -5,6 +5,8 @@
 
 const TOUR_KNICK = 100;          // größere Richtungsänderung an einer Betriebsstelle = Richtungswechsel
 const TOUR_STRAFE = 5;           // km: Richtungswechsel nur in Bahnhöfen und nur, wenn es sonst keinen sinnvollen Weg gibt
+const TOUR_AUCH_KM = 2;          // eine nebenher laufende Nummer wird ab dieser Länge genannt (kürzer: nur Bahnhofsbereich)
+const TOUR_AUCH_LUECKE = 0.5;    // km: kürzere Lücken unterbrechen ein solches Stück nicht
 
 const TourNetz = (() => {
   const winkel = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
@@ -111,20 +113,50 @@ const TourNetz = (() => {
       }
       const stueck = kanten.slice(i, bis);
       const letzte = out[out.length - 1];
-      if (letzte && letzte.nr === nr) { letzte.nach = nach(g, stueck[stueck.length - 1]); letzte.km += km(g, stueck); }
-      else out.push({ nr, von: von(g, stueck[0]), nach: nach(g, stueck[stueck.length - 1]), km: km(g, stueck) });
+      if (letzte && letzte.nr === nr) { letzte.nach = nach(g, stueck[stueck.length - 1]); letzte.km += km(g, stueck); letzte.kanten.push(...stueck); }
+      else out.push({ nr, von: von(g, stueck[0]), nach: nach(g, stueck[stueck.length - 1]), km: km(g, stueck), kanten: stueck });
       vorher = nr;
       i = bis;
     }
     // Winzige Stücke (unter 150 m, z. B. zwischen zwei Punkten desselben Bahnhofs) zur Nachbarzeile nehmen
     for (let j = 0; j < out.length && out.length > 1; j++) {
       if (out[j].km >= 0.15) continue;
-      if (j > 0) { out[j - 1].nach = out[j].nach; out[j - 1].km += out[j].km; } else { out[1].von = out[0].von; out[1].km += out[0].km; }
+      if (j > 0) { out[j - 1].nach = out[j].nach; out[j - 1].km += out[j].km; out[j - 1].kanten.push(...out[j].kanten); }
+      else { out[1].von = out[0].von; out[1].km += out[0].km; out[1].kanten.unshift(...out[0].kanten); }
       out.splice(j, 1);
-      if (j > 0 && j < out.length && out[j - 1].nr === out[j].nr) { out[j - 1].nach = out[j].nach; out[j - 1].km += out[j].km; out.splice(j, 1); }
+      if (j > 0 && j < out.length && out[j - 1].nr === out[j].nr) { out[j - 1].nach = out[j].nach; out[j - 1].km += out[j].km; out[j - 1].kanten.push(...out[j].kanten); out.splice(j, 1); }
       j--;
     }
+    out.forEach(r => { r.auch = nebenher(g, r); });
     return out;
+  }
+
+  // Weitere Nummern, die auf Teilen der Zeile liegen oder direkt nebenher laufen ("auch: N"). Keine wird bevorzugt:
+  // die Hauptnummer der Zeile ist die, die auf dem Weg am längsten weiterläuft. Je zusammenhängendem Stück ein Eintrag.
+  function nebenher(g, zeile) {
+    const daneben = d => { const k = g.daten.tour_kanten[d >> 1]; return k[3].concat(k[6] || []); };
+    const alle = new Set();
+    zeile.kanten.forEach(d => daneben(d).forEach(x => { if (x !== zeile.nr) alle.add(x); }));
+    const out = [];
+    for (const x of alle) {
+      let lauf = [];
+      let luecke = [];
+      const fertig = () => {
+        if (lauf.length && (km(g, lauf) >= TOUR_AUCH_KM || lauf.length === zeile.kanten.length)) {
+          out.push({ nr: x, von: von(g, lauf[0]), nach: nach(g, lauf[lauf.length - 1]), km: km(g, lauf), ganz: lauf.length === zeile.kanten.length, ab: zeile.kanten.indexOf(lauf[0]) });
+        }
+        lauf = [];
+        luecke = [];
+      };
+      zeile.kanten.forEach(d => {
+        if (daneben(d).includes(x)) { lauf.push(...luecke, d); luecke = []; } else if (lauf.length) {
+          luecke.push(d);
+          if (km(g, luecke) > TOUR_AUCH_LUECKE) fertig();
+        }
+      });
+      fertig();
+    }
+    return out.sort((a, b) => a.ab - b.ab || b.km - a.km);
   }
 
   // Gibt es einen anderen, nicht viel längeren Weg? (Suche noch einmal, die Kanten des ersten Wegs "teurer")
@@ -148,6 +180,11 @@ const tourStreckeName = i => {
   return s[1] + ' (' + s[0] + ')';
 };
 const tourStationName = i => tourUi.netz.daten.tour_stationen[i][1];
+// "170 (Nord, G-Bahn)": Nummer, Bücher und - nur wenn im Verzeichnis vermerkt - G-Bahn bzw. P-Bahn
+const tourNebenName = i => {
+  const s = tourUi.netz.daten.tour_strecken[i];
+  return s[1] + ' (' + s[0] + (s[3] ? ', ' + s[3] : '') + ')';
+};
 // Auswahl und letzte Wahl werden über Ril 100 + Name gemerkt (die Nummern in der Datei ändern sich beim Neubauen)
 const tourSchluessel = i => tourUi.netz.daten.tour_stationen[i][0] || tourStationName(i);
 const tourFinde = key => tourUi.netz.daten.tour_stationen.findIndex((s, i) => tourSchluessel(i) === key);
@@ -222,8 +259,13 @@ function tourBerechnen() {
     const li = el('li', r.nr < 0 ? 'ohne' : '');
     const kopf = r.nr < 0 ? 'keine Nummer' : 'Strecke ' + tourStreckeName(r.nr);
     li.append(el('b', 'tournr', kopf), el('span', 'tourab', tourStationName(r.von) + ' → ' + tourStationName(r.nach)), el('span', 'tourkm', zahl(r.km)));
-    liste.append(li);
     text.push(kopf + ': ' + tourStationName(r.von) + ' → ' + tourStationName(r.nach) + ' (' + zahl(r.km) + ')');
+    r.auch.forEach(a => {
+      const t = 'auch: ' + tourNebenName(a.nr) + (a.ganz ? '' : ': ' + tourStationName(a.von) + ' → ' + tourStationName(a.nach) + ' (' + zahl(a.km) + ')');
+      li.append(el('span', 'tourauch', t));
+      text.push('    ' + t);
+    });
+    liste.append(li);
   });
   const summe = el('p', 'toursum', 'Gesamt: ' + zahl(gesamt));
   box.append(summe, liste);

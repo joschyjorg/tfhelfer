@@ -261,6 +261,56 @@ function streckeNummern(ril) {
   const p = state.personal.stations && state.personal.stations[ril];
   return ((p && p.strecke) || []).map(x => String(x.nummer)).filter(Boolean);
 }
+// Dieselbe Nummer kann in zwei Regionen zwei verschiedene Linien sein. Regionen gehören zur selben Linie, wenn eine
+// Betriebsstelle beide trägt oder ein Streckenabschnitt beide Teile verbindet. Ergebnis je Nummer: Map Region -> Name der Gruppe ("Nord/West").
+// Einträge ohne Region passen zu allen.
+let streckenGruppenCache = null;
+function streckenGruppen() {
+  const c = streckenGruppenCache;
+  if (c && c.daten === state.personal && c.netz === state.net) return c.karte;
+  const je = new Map();   // Nummer -> [{ regionen: Set, stationen: Set }, ...]
+  const zusammenlegen = (nr, teile) => {
+    const neu = { regionen: new Set(), stationen: new Set() };
+    teile.forEach(t => { t.regionen.forEach(v => neu.regionen.add(v)); t.stationen.forEach(v => neu.stationen.add(v)); });
+    je.set(nr, (je.get(nr) || []).filter(g => !teile.includes(g)).concat(neu));
+  };
+  Object.entries((state.personal && state.personal.stations) || {}).forEach(([ril, p]) => (p.strecke || []).forEach(x => {
+    const r = (x.regionen || []).filter(Boolean);
+    if (!r.length) return;
+    const nr = String(x.nummer);
+    const treffer = (je.get(nr) || []).filter(g => r.some(v => g.regionen.has(v)));
+    zusammenlegen(nr, treffer.concat({ regionen: new Set(r), stationen: new Set([ril]) }));
+  }));
+  // An der Buchgrenze liegt die letzte Betriebsstelle des einen Buches neben der ersten des anderen:
+  // verbindet ein Abschnitt des Netzes zwei Teile derselben Nummer, ist es eine Strecke
+  ((state.net && state.net.segments) || []).forEach(s => {
+    je.forEach((gruppen, nr) => {
+      if (gruppen.length < 2) return;
+      const a = gruppen.find(g => g.stationen.has(s.from));
+      const b = gruppen.find(g => g.stationen.has(s.to));
+      if (a && b && a !== b) zusammenlegen(nr, [a, b]);
+    });
+  });
+  const karte = new Map();
+  je.forEach((gruppen, nr) => {
+    const m = new Map();
+    gruppen.forEach(g => { const name = [...g.regionen].sort().join('/'); g.regionen.forEach(v => m.set(v, name)); });
+    karte.set(nr, { mehrere: gruppen.length > 1, region: m });
+  });
+  streckenGruppenCache = { daten: state.personal, netz: state.net, karte };
+  return karte;
+}
+// Kennzeichnung einer Strecke: nur die Nummer; "200 (Nord)" erst, wenn es die Nummer als zwei verschiedene Linien gibt
+function streckeKennung(nr, regionen) {
+  const g = streckenGruppen().get(String(nr));
+  if (!g || !g.mehrere) return String(nr);
+  const r = (regionen || []).find(v => g.region.has(v));
+  return r ? nr + ' (' + g.region.get(r) + ')' : String(nr);
+}
+function streckeKennungen(ril) {
+  const p = state.personal.stations && state.personal.stations[ril];
+  return ((p && p.strecke) || []).filter(x => x.nummer).map(x => streckeKennung(x.nummer, x.regionen));
+}
 // Woher stammt ein Eintrag? "Strecke 100 · BZ Nord" (weitere Herkunft, wenn derselbe Eintrag auch aus anderer Strecke kam)
 function herkunftText(rec) {
   const one = (s, r) => 'Strecke ' + s + (r ? ' · BZ ' + r : '');
@@ -271,10 +321,10 @@ function herkunftText(rec) {
 }
 // Verweise "Siehe Strecke N" / "Siehe auch Strecke N", deren Strecke noch nicht geladen ist: Texte für Hauptkarte und Details
 function verweisTexte(p) {
-  const have = new Set(((p && p.strecke) || []).map(x => String(x.nummer)));
-  const auch = {};   // Nummer -> true, wenn nur "siehe auch"
+  const have = new Set(((p && p.strecke) || []).map(x => streckeKennung(x.nummer, x.regionen)));
+  const auch = {};   // Kennung -> true, wenn nur "siehe auch"
   ((p && p.verweise) || []).forEach(v => {
-    const n = String(v.nummer);
+    const n = streckeKennung(v.nummer, [v.region]);   // der Verweis gilt in der Region des Buches, in dem er steht
     if (have.has(n)) return;
     auch[n] = auch[n] === undefined ? !!v.auch : auch[n] && !!v.auch;
   });
