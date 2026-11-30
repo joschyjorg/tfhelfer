@@ -57,6 +57,9 @@ const Store = (function () {
     async savePersonal(data) { await ready; return set('personal', { data, savedAt: new Date().toISOString() }); },
     async loadBeforeLoad() { await ready; return get('personal-vor-laden'); },
     async saveBeforeLoad(data) { await ready; return set('personal-vor-laden', { data, savedAt: new Date().toISOString() }); },
+    // --- "Tour planen" (persönlich): wird nur beim Öffnen dieses Fensters gelesen
+    async loadTour() { await ready; const r = await get('tour'); return r && r.data ? r.data : null; },
+    async saveTour(data) { await ready; return set('tour', { data, savedAt: new Date().toISOString() }); },
     // --- Merkpunkte (später): schon jetzt Teil der Sicherung
     async loadMerkpunkte() { await ready; const r = await get('merkpunkte'); return r || { format_version: 1, punkte: [] }; },
     async saveMerkpunkte(data) { await ready; return set('merkpunkte', data); },
@@ -71,15 +74,23 @@ const Store = (function () {
 // Aufbau:
 // { format: "tf-helfer-sicherung", format_version: 1, erstellt: "<ISO-Datum>",
 //   personal:   { ... genau der Inhalt von personal.json ... },
-//   merkpunkte: { format_version: 1, punkte: [] } }
-function buildSicherung(personal, merkpunkte) {
-  return {
+//   merkpunkte: { format_version: 1, punkte: [] },
+//   tour:       { ... Inhalt von tour.json ... }   (nur wenn vorhanden) }
+function buildSicherung(personal, merkpunkte, tour) {
+  const out = {
     format: SICHERUNG_FORMAT,
     format_version: SICHERUNG_VERSION,
     erstellt: new Date().toISOString(),
     personal: personal || { format_version: 1, stations: {} },
     merkpunkte: merkpunkte || { format_version: 1, punkte: [] }
   };
+  if (tour) out.tour = tour;
+  return out;
+}
+// Daten für "Tour planen" (Datei tour.json)
+function istTourDaten(o) {
+  return !!o && o.format === 'tf-helfer-tour' && o.format_version === 1 &&
+    Array.isArray(o.tour_strecken) && Array.isArray(o.tour_stationen) && Array.isArray(o.tour_kanten);
 }
 function localDateStamp(d) {
   const p = n => String(n).padStart(2, '0');
@@ -93,13 +104,18 @@ function parseDatei(text) {
   let obj;
   try { obj = JSON.parse(text); } catch (e) { return { ok: false, fehler: 'Die Datei ist kein gültiges JSON.' }; }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, fehler: 'Unbekanntes Dateiformat.' };
-  let personal, merkpunkte = null, art;
+  if (obj.format === 'tf-helfer-tour') {
+    return istTourDaten(obj) ? { ok: true, nurTour: true, tour: obj, art: 'Tour-Daten', anzahl: obj.tour_stationen.length }
+      : { ok: false, fehler: 'Die Tour-Datei ist unvollständig oder aus einer neueren Version.' };
+  }
+  let personal, merkpunkte = null, art, tour = null;
   if (obj.format === SICHERUNG_FORMAT) {
     if (typeof obj.format_version !== 'number' || obj.format_version > SICHERUNG_VERSION) {
       return { ok: false, fehler: 'Diese Sicherung stammt aus einer neueren Version der App.' };
     }
     personal = obj.personal;
     merkpunkte = obj.merkpunkte || null;
+    tour = istTourDaten(obj.tour) ? obj.tour : null;
     art = 'Sicherung';
   } else if (obj.stations) {
     personal = obj;
@@ -113,5 +129,5 @@ function parseDatei(text) {
   for (const [k, v] of Object.entries(personal.stations)) {
     if (!v || typeof v !== 'object') return { ok: false, fehler: 'Eintrag „' + k + '“ ist ungültig.' };
   }
-  return { ok: true, personal, merkpunkte, art, anzahl: Object.keys(personal.stations).length };
+  return { ok: true, personal, merkpunkte, tour, art, anzahl: Object.keys(personal.stations).length };
 }

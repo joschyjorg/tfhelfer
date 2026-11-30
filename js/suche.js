@@ -18,7 +18,7 @@ const Suche = (() => {
   // entries: [{ ril, name, ... }] -> alphabetisch sortiert, mit vorbereiteten Suchtexten
   function index(entries) {
     const coll = new Intl.Collator('de');
-    return entries.map(e => Object.assign({}, e, { n: norm(e.name), m: strip(e.name), r: /^TMP-/.test(e.ril) ? '' : norm(e.ril) }))
+    return entries.map(e => Object.assign({}, e, { n: norm(e.name), m: strip(e.name), r: /^TMP-/.test(e.ril) ? '' : norm(e.rilText !== undefined ? e.rilText : e.ril), a: e.alt ? norm(e.alt) : '' }))
       .sort((a, b) => coll.compare(a.n, b.n) || coll.compare(a.r, b.r));
   }
   const WORD_SEP = /[\s\-\/(),.]/;
@@ -36,10 +36,10 @@ const Suche = (() => {
     const qn = norm(raw), qm = strip(raw);
     const start = [], word = [], rest = [];
     for (const e of idx) {
-      const inName = e.n.includes(qn) || e.m.includes(qm), inRil = e.r.includes(qn);
-      if (!inName && !inRil) continue;
-      if (e.n.startsWith(qn) || e.m.startsWith(qm)) start.push(e);
-      else if (e.r.startsWith(qn) || atWordStart(e.n, qn) || atWordStart(e.m, qm)) word.push(e);
+      const inName = e.n.includes(qn) || e.m.includes(qm), inRil = e.r !== '' && e.r.includes(qn), inAlt = e.a !== '' && e.a.includes(qn);
+      if (!inName && !inRil && !inAlt) continue;
+      if (e.n.startsWith(qn) || e.m.startsWith(qm) || (inAlt && e.a.startsWith(qn))) start.push(e);
+      else if ((e.r !== '' && e.r.startsWith(qn)) || atWordStart(e.n, qn) || atWordStart(e.m, qm) || (inAlt && atWordStart(e.a, qn))) word.push(e);
       else rest.push(e);
     }
     return start.concat(word, rest);

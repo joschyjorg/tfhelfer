@@ -97,6 +97,12 @@ async function doLaden(file) {
   try { text = await file.text(); } catch (e) { msg('Die Datei konnte nicht gelesen werden.', true); return; }
   const r = parseDatei(text);
   if (!r.ok) { msg(r.fehler, true); return; }
+  if (r.nurTour) {   // nur "Tour planen": die übrigen Daten bleiben unberührt
+    if (!(await Store.saveTour(r.tour))) { msg('Die Tour-Daten konnten nicht gespeichert werden.', true); return; }
+    await updateDataUi();
+    msg('Geladen: Daten für „Tour planen“ (' + r.anzahl + ' Betriebsstellen, Regionen ' + (r.tour.regionen || []).join(', ') + '). Die übrigen Daten wurden nicht geändert.');
+    return;
+  }
   if (hasPersonalData()) {
     const ok = await confirmAsk('Daten ersetzen',
       'Alle Daten auf dem Tablet werden ersetzt. Datei: ' + file.name + ' (' + r.art + ', ' + r.anzahl + ' Betriebsstellen). ' +
@@ -104,6 +110,7 @@ async function doLaden(file) {
     if (!ok) { msg('Abgebrochen. Nichts wurde geändert.'); return; }
   }
   await replaceData(r.personal, r.merkpunkte);
+  if (r.tour) await Store.saveTour(r.tour);   // fehlt sie in der Datei, bleiben vorhandene Tour-Daten erhalten
   msg('Geladen: ' + r.anzahl + ' Betriebsstellen aus ' + file.name + '.');
 }
 
@@ -120,7 +127,7 @@ async function doRestore() {
 // ---------- Sichern ----------
 async function doSichern() {
   if (!hasPersonalData()) { msg('Keine Daten zum Sichern.', true); return; }
-  const data = buildSicherung(state.personal, await Store.loadMerkpunkte());
+  const data = buildSicherung(state.personal, await Store.loadMerkpunkte(), await Store.loadTour());
   const name = sicherungFileName(new Date());
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
