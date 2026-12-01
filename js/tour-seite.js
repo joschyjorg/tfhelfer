@@ -172,30 +172,51 @@ function rechnen() {
     griffText('Kein Weg');
     return;
   }
-  const zeilen = TourNetz.zeilen(g, w.kanten);
+  // Vorschläge für Lücken auf diesem Weg (nur Anzeige, nichts wird übernommen)
+  const vorschlaege = TourKorrektur.vorschlaege(seite.stand, w.kanten);
+  const anzeige = TourKorrektur.mitVorschlaegen(seite.stand, vorschlaege);
+  seite.vorschlaege = vorschlaege;
+  const zeilen = TourNetz.zeilen(anzeige, w.kanten);
   const andere = TourNetz.andereWege(g, seite.punkte, w.kanten);
   seite.rechenzeit = performance.now() - t0;
   seite.zeilen = zeilen;
   seite.kanten = w.kanten;
   const gesamt = TourNetz.km(g, w.kanten);
   const liste = el('ol', 'tourlist');
-  const text = [];
+  const auchText = a => 'auch: ' + nebenName(a.nr) + (a.ganz ? '' : ': ' + name(a.von) + ' → ' + name(a.nach) + ' (' + zahl(a.km) + ')');
+  const kopfText = r => zeilenKopf(r.nr) + (r.art === 'vorschlag' ? ', Vorschlag' : '');
   zeilen.forEach((r, zi) => {
-    const li = el('li', r.nr < 0 ? 'ohne' : '');
+    const li = el('li', [r.nr < 0 ? 'ohne' : '', r.art].filter(Boolean).join(' '));
     const b = el('button', 'tpabschnitt');
     b.type = 'button';
     b.setAttribute('aria-pressed', 'false');
-    const kopf = zeilenKopf(r.nr);
-    b.append(el('b', 'tournr', kopf), el('span', 'tourkm', zahl(r.km)), el('span', 'tourab', name(r.von) + ' → ' + name(r.nach)));
-    text.push(kopf + ': ' + name(r.von) + ' → ' + name(r.nach) + ' (' + zahl(r.km) + ')');
-    r.auch.forEach(a => {
-      const t = 'auch: ' + nebenName(a.nr) + (a.ganz ? '' : ': ' + name(a.von) + ' → ' + name(a.nach) + ' (' + zahl(a.km) + ')');
-      b.append(el('span', 'tourauch', t));
-      text.push('    ' + t);
-    });
-    b.onclick = () => abschnittWaehlen(zi, true);
+    b.append(el('b', 'tournr', kopfText(r)), el('span', 'tourkm', zahl(r.km)), el('span', 'tourab', name(r.von) + ' → ' + name(r.nach)));
+    if (r.art === 'manuell') {
+      const notizen = [...new Set(r.kanten.map(d => (seite.stand.manuell.get(d >> 1) || {}).notiz).filter(Boolean))];
+      b.append(el('span', 'tourmarke', '✎ manuell' + (notizen.length ? ' · ' + notizen.join(' · ') : '')));
+    }
+    r.auch.forEach(a => b.append(el('span', 'tourauch', auchText(a))));
+    // Ohne Nummer, Vorschlag oder Handeintrag: Antippen öffnet auch den Handeintrag
+    const bearbeitbar = r.nr < 0 || r.art !== '';
+    b.onclick = () => { abschnittWaehlen(zi, true); if (bearbeitbar) Bearbeiten.ausZeile(zi); };
     li.append(b);
+    if (r.art === 'vorschlag') {
+      const knoepfe = el('div', 'vorknoepfe');
+      const ja = el('button', 'primary vorja', '✓ Übernehmen'), nein = el('button', 'vornein', '✕ Ablehnen');
+      ja.type = nein.type = 'button';
+      ja.onclick = () => Bearbeiten.vorschlag(zi, true);
+      nein.onclick = () => Bearbeiten.vorschlag(zi, false);
+      knoepfe.append(ja, nein);
+      li.append(knoepfe);
+    }
     liste.append(li);
+  });
+  // Zum Kopieren: Handeinträge sehen aus wie andere Nummern, nur Vorschläge sind gekennzeichnet
+  const nurVorschlag = Object.assign({}, anzeige, { art: d => (anzeige.art && anzeige.art(d) === 'vorschlag' ? 'vorschlag' : '') });
+  const text = [];
+  TourNetz.zeilen(nurVorschlag, w.kanten).forEach(r => {
+    text.push(kopfText(r) + ': ' + name(r.von) + ' → ' + name(r.nach) + ' (' + zahl(r.km) + ')');
+    r.auch.forEach(a => text.push('    ' + auchText(a)));
   });
   box.append(el('p', 'toursum', 'Gesamt: ' + zahl(gesamt)), liste);
   if (andere) box.append(el('p', 'verweis', 'Kürzester Weg. Via setzen für andere Wege.'));
@@ -203,7 +224,8 @@ function rechnen() {
     '\nHilfe zum Finden der Streckennummern, ohne Gewähr — nicht zum Fahren.';
   $('tkopieren').disabled = false;
   karte.setzeRoute({
-    zeilen: zeilen.map(r => ({ kanten: r.kanten, nr: r.nr, schild: r.nr >= 0 ? streckeName(r.nr) : r.km >= 3 ? 'keine Nummer' : '' })),
+    zeilen: zeilen.map(r => ({ kanten: r.kanten, nr: r.nr, art: r.art,
+      schild: r.nr >= 0 ? (r.art === 'manuell' ? '✎ ' : r.art === 'vorschlag' ? 'Vorschlag ' : '') + streckeName(r.nr) : r.km >= 3 ? 'keine Nummer' : '' })),
     punkte: marken
   });
   griffText(zahl(gesamt) + ' · ' + zeilen.length + (zeilen.length === 1 ? ' Abschnitt' : ' Abschnitte'));
@@ -243,16 +265,18 @@ $('tpopZu').onclick = popZu;
 function tippAufKarte(t) {
   if (!seite.netz) return;
   $('tvorschlaege').classList.add('hide');
+  // Linie ohne Nummer, Vorschlag oder Handeintrag (auf der Tour oder im Netz): Handeintrag öffnen
+  if (t.station === null && Bearbeiten.ausKarte(t)) { popZu(); return; }
   // Ein Tipp auf die Linie der Tour (nicht auf eine Betriebsstelle in Fingerweite) wählt den Abschnitt
   if (t.station === null) {
     popZu();
     if (t.zeile >= 0) abschnittWaehlen(t.zeile, false);
     return;
   }
-  popAuf(t.station, t.x, t.y, t.zeile);
+  popAuf(t.station, t.x, t.y, t.zeile, t);
 }
 
-function popAuf(i, x, y, zeile) {
+function popAuf(i, x, y, zeile, tipp) {
   const pop = $('tpop');
   $('tpopName').textContent = name(i);
   $('tpopMeta').textContent = meta(i);
@@ -277,6 +301,7 @@ function popAuf(i, x, y, zeile) {
     knopf('Neuer Start', () => punkteAendern([i].concat(p)));
   }
   if (zeile >= 0) knopf('Abschnitt zeigen', () => abschnittWaehlen(zeile, false));
+  if (tipp && Bearbeiten.passt(tipp)) knopf('Strecke eintragen', () => Bearbeiten.ausKarte(tipp));
   pop.classList.remove('hide');
   // neben den Finger, aber ganz im Bild
   const w = pop.parentElement.clientWidth, h = pop.parentElement.clientHeight;
@@ -343,10 +368,19 @@ function griffText(t) { $('griffText').textContent = t; }
 $('panelGriff').onclick = () => panelOffen($('panel').classList.contains('zu'));
 
 // ---------- Daten ----------
-function datenUebernehmen(daten) {
-  seite.netz = TourNetz.bauen(daten);
+// Handeinträge auf die Grunddaten legen (nach dem Laden und nach jeder Änderung)
+function standAnlegen() {
+  seite.stand = TourKorrektur.anwenden(seite.basis, seite.korr);
+  seite.netz = seite.stand.netz;
+  seite.luecken = null;
+  const daten = seite.stand.daten;
   seite.nummernJe = daten.tour_stationen.map(() => new Set());
   daten.tour_kanten.forEach(k => k[3].forEach(x => { seite.nummernJe[k[0]].add(x); seite.nummernJe[k[1]].add(x); }));
+}
+
+function datenUebernehmen(daten) {
+  seite.basis = daten;
+  standAnlegen();
   seite.grosse = daten.tour_stationen.map((s, i) => (s[5] === 3 ? i : -1)).filter(i => i >= 0);
   seite.suchIndex = Suche.index(daten.tour_stationen.map((s, i) => {
     const kurz = s[1].replace('Hauptbahnhof', 'Hbf');
@@ -357,6 +391,8 @@ function datenUebernehmen(daten) {
   const stand = new Date(daten.erstellt);
   $('tstatus').textContent = 'Streckennummern: ' + daten.regionen.join(', ') + (isNaN(stand) ? '' : ' · Stand ' + stand.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }));
   karte.setzeDaten(daten);
+  karte.setzeAenderungen(seite.stand.daten, seite.stand.manuell.keys());
+  Bearbeiten.nachDaten();
   let alt = [];
   try { alt = JSON.parse(speicher.get('tf.tourPunkte')) || []; } catch (e) { alt = []; }
   const nach = new Map(daten.tour_stationen.map((_, i) => [schluessel(i), i]));
@@ -382,7 +418,8 @@ $('tdatei').onchange = async e => {
   if (!r.tour) { ohneDaten('Diese Datei enthält keine Daten für „Tour planen“. Andere Dateien bitte in Tf-Helfer unter „Sichern / Laden“ laden.'); return; }
   if (!r.nurTour) { ohneDaten('Das ist eine Sicherung: bitte in Tf-Helfer unter „Sichern / Laden“ laden, damit alle Daten übernommen werden.'); return; }
   if (!(await Store.saveTour(r.tour))) { ohneDaten('Die Daten konnten nicht gespeichert werden.'); return; }
-  datenUebernehmen(r.tour);
+  geladenStand = null;
+  await datenLesen();
 };
 
 let geladenStand = null;
@@ -390,20 +427,27 @@ async function datenLesen() {
   const daten = await Store.loadTour();
   if (!daten) { ohneDaten(''); return; }
   if (!istTourDaten(daten)) { ohneDaten('Die gespeicherten Daten sind alt (ohne Karte). Bitte die neue tour.json laden.'); return; }
-  if (geladenStand === daten.erstellt) return;
+  const korr = (await Store.loadKorrekturen()) || TourKorrektur.leer();
+  const korrText = JSON.stringify(korr);
+  if (geladenStand === daten.erstellt) {
+    if (korrText !== JSON.stringify(seite.korr)) { seite.korr = korr; Bearbeiten.neuAnwenden(); }
+    return;
+  }
   geladenStand = daten.erstellt;
+  seite.korr = korr;
   datenUebernehmen(daten);
 }
 // Wurde inzwischen in Tf-Helfer neu geladen, gilt das beim Zurückkehren auch hier
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') datenLesen(); });
 
-(async () => {
+// Start erst, wenn auch tour-bearbeiten.js geladen ist
+document.addEventListener('DOMContentLoaded', async () => {
   const hg = fetch('../hintergrund.json').then(r => (r.ok ? r.json() : null)).catch(() => null);
   await datenLesen();
   const d = await hg;
   if (d && d.format_version === 1) karte.setzeHintergrund(d);
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { /* ignorieren */ }
-})();
+});
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('../sw.js').catch(() => { /* ohne Offline-Cache weiterarbeiten */ }); });

@@ -46,10 +46,21 @@ const TourKarte = (() => {
 
   function create(canvas, optionen) {
     const ctx = canvas.getContext('2d');
-    const st = { w: 0, h: 0, dpr: 1, cx: 10.4 * KX, cy: -51.2, s: 90, daten: null, route: null, aktiv: -1, anfrage: 0, bewegt: false, ruheZeit: 0 };
+    const st = { w: 0, h: 0, dpr: 1, cx: 10.4 * KX, cy: -51.2, s: 90, daten: null, route: null, aktiv: -1, anfrage: 0, bewegt: false, ruheZeit: 0,
+      manuell: new Set(), luecken: false, vorschau: [] };
     let kanten = [], extra = [], stationen = [], reihenfolge = [], hauptNr = [], kachelVon = new Map(), fein = new Map(), grenzen = [];
     let sichtbar = [];       // gezeichnete Betriebsstellen (für das Antippen): [x, y, Index]
     let routeBild = [];      // gezeichnete Tour: je Zeile Bildschirmpunkte (für das Antippen)
+    let routeKante = [];     // und je Punkt die gerichtete Kante, zu der er gehört
+    // Farbe einer Kante: von ihren Nummern die insgesamt längste Strecke
+    const hauptNummern = daten => daten.tour_kanten.map(k => k[3].reduce((best, x) => (best < 0 || daten.tour_strecken[x][2] > daten.tour_strecken[best][2] ? x : best), -1));
+    // Handeinträge geändert: gleiche Geometrie, andere Nummern (Ansicht bleibt)
+    function setzeAenderungen(daten, manuell) {
+      st.daten = daten;
+      st.manuell = new Set(manuell);
+      hauptNr = hauptNummern(daten);
+      anfordern();
+    }
     const letzteZeiten = [], schnellZeiten = [];
     // Während einer Geste wird nur das zuletzt gezeichnete Bild verschoben und gedehnt (sehr schnell). Neu gezeichnet wird,
     // wenn die Bewegung kurz ruht, und zwischendurch, wenn sich der Ausschnitt schon weit entfernt hat.
@@ -64,8 +75,9 @@ const TourKarte = (() => {
       stationen = daten.tour_stationen.map(s => ({ x: s[3] * KX, y: -s[2], name: s[1], rang: s[5], grad: 0 }));
       daten.tour_kanten.forEach(k => { stationen[k[0]].grad++; stationen[k[1]].grad++; });
       reihenfolge = stationen.map((_, i) => i).sort((a, b) => stationen[b].rang - stationen[a].rang || stationen[b].grad - stationen[a].grad);
-      // Farbe einer Kante: von ihren Nummern die insgesamt längste Strecke
-      hauptNr = daten.tour_kanten.map(k => k[3].reduce((best, x) => (best < 0 || daten.tour_strecken[x][2] > daten.tour_strecken[best][2] ? x : best), -1));
+      hauptNr = hauptNummern(daten);
+      st.manuell = new Set();
+      st.vorschau = [];
       kachelVon = new Map();
       fein = new Map();
       Object.entries(daten.tour_kacheln).forEach(([name, t]) => t.k.forEach(([i]) => kachelVon.set(i, name)));
@@ -271,8 +283,8 @@ const TourKarte = (() => {
           k.x.forEach(l => zusatz.push(l));
         }
       }
-      const grau = sammler(), offen = sammler(), jeFarbe = new Map();
-      const nummerSicht = [];
+      const grau = sammler(), offen = sammler(), rot = sammler(), jeFarbe = new Map();
+      const nummerSicht = [], handSicht = [];
       zusatz.forEach(l => { if (drin(l)) grau.nimm(l); });
       const nimm = (i, l) => {
         if (!drin(l)) return;
@@ -281,8 +293,8 @@ const TourKarte = (() => {
           const f = streckenFarbe(c, nr);
           if (!jeFarbe.has(f)) jeFarbe.set(f, sammler());
           jeFarbe.get(f).nimm(l);
-          nummerSicht.push([nr, l, f]);
-        } else if (st.daten.tour_kanten[i][7]) grau.nimm(l);
+          if (st.manuell.has(i)) handSicht.push([nr, l, f]); else nummerSicht.push([nr, l, f]);
+        } else if (st.daten.tour_kanten[i][7]) (st.luecken ? rot : grau).nimm(l);
         else offen.nimm(l);
       };
       if (istFein) feineSicht.forEach((l, i) => nimm(i, l));
@@ -299,31 +311,37 @@ const TourKarte = (() => {
       ctx.setLineDash([]);
       ctx.lineWidth = breit + 0.8;
       if (st.route) ctx.globalAlpha = 0.65;
+      if (st.luecken) ctx.globalAlpha = 0.35;      // Nummern treten zurück, damit die roten Lücken auffallen
       jeFarbe.forEach((p, f) => { ctx.strokeStyle = f; p.zeichne(); });
       ctx.globalAlpha = 1;
+      if (st.luecken) { ctx.strokeStyle = rotton(c); ctx.lineWidth = breit + 1.2; rot.zeichne(); }
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
 
       const platz = platzSammler();
-      // reservierte Ecken: Zoomtasten rechts oben, Quellenangabe rechts unten, Maßstab links unten
+      // reservierte Ecken: Lücken-Tasten links oben, Zoomtasten rechts oben, Quellenangabe rechts unten, Maßstab links unten
+      platz.belege([0, 0, st.luecken ? 190 : 110, 58]);
       platz.belege([st.w - 66, 0, st.w, 180]);
       platz.belege([st.w - 220, st.h - 24, st.w, st.h]);
       platz.belege([0, st.h - 40, 140, st.h]);
 
       // ---------- Tour ----------
       routeBild = [];
+      routeKante = [];
       const routenSchilder = [];
       if (st.route) {
         st.route.zeilen.forEach((z, zi) => {
-          const punkte = [];
+          const punkte = [], zu = [];
           z.kanten.forEach(d => {
             const a = feineKante(d >> 1).a, n = a.length / 2;
             for (let j = 0; j < n; j++) {
               const q = d & 1 ? n - 1 - j : j;
               punkte.push(bild(a[2 * q], a[2 * q + 1]));
+              zu.push(d);
             }
           });
           routeBild[zi] = punkte;
+          routeKante[zi] = zu;
         });
         const zug = pts => { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke(); };
         if (st.aktiv >= 0 && routeBild[st.aktiv]) {      // hervorgehobener Abschnitt: breiter Schein
@@ -334,18 +352,26 @@ const TourKarte = (() => {
         ctx.strokeStyle = c.tx;
         ctx.lineWidth = 11;
         routeBild.forEach(zug);
+        const strichel = (pts, farbe, muster, breite) => {
+          ctx.strokeStyle = farbe;
+          ctx.lineWidth = breite;
+          ctx.setLineDash(muster);
+          ctx.lineCap = 'butt';
+          zug(pts);
+          ctx.setLineDash([]);
+          ctx.lineCap = 'round';
+        };
         st.route.zeilen.forEach((z, zi) => {
-          ctx.strokeStyle = z.nr >= 0 ? streckenFarbe(c, z.nr) : c.mapbg;
+          const vorschlag = z.art === 'vorschlag';
+          ctx.strokeStyle = z.nr >= 0 && !vorschlag ? streckenFarbe(c, z.nr) : c.mapbg;
           ctx.lineWidth = 7;
           zug(routeBild[zi]);
-          if (z.nr < 0) {                                  // ohne Nummer: grau gestrichelt
-            ctx.strokeStyle = c.mut;
-            ctx.setLineDash([10, 8]);
-            ctx.lineCap = 'butt';
-            zug(routeBild[zi]);
-            ctx.setLineDash([]);
-            ctx.lineCap = 'round';
+          if (vorschlag) strichel(routeBild[zi], streckenFarbe(c, z.nr), [12, 8], 7);      // Vorschlag: gestrichelt in der Farbe der Nummer
+          else if (z.nr < 0) {                             // ohne Nummer: grau gestrichelt, im Modus "Lücken" rot
+            const geladen = z.kanten.some(d => st.daten.tour_kanten[d >> 1][7] !== 0);
+            strichel(routeBild[zi], st.luecken && geladen ? rotton(c) : c.mut, [10, 8], 7);
           }
+          if (z.art === 'manuell') strichel(routeBild[zi], c.tx, [3, 11], 3);              // Handeintrag: Punktreihe in der Mitte
         });
         // Beschriftung je Abschnitt in der Mitte seines sichtbaren Teils
         st.route.zeilen.forEach((z, zi) => {
@@ -354,6 +380,21 @@ const TourKarte = (() => {
           if (!innen.length) return;
           routenSchilder.push({ zi, innen, text: z.schild, farbe: z.nr >= 0 ? streckenFarbe(c, z.nr) : c.mut });
         });
+      }
+
+      // ---------- Vorschau: welche Abschnitte ein Handeintrag betrifft ----------
+      if (st.vorschau.length) {
+        ctx.save();
+        ctx.globalAlpha = 0.6;
+        ctx.strokeStyle = c.dunkel ? '#ff4df0' : '#e000c0';
+        ctx.lineWidth = 15;
+        st.vorschau.forEach(i => {
+          const a = feineKante(i).a;
+          ctx.beginPath();
+          for (let j = 0; j < a.length; j += 2) { const q = bild(a[j], a[j + 1]); if (j) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+          ctx.stroke();
+        });
+        ctx.restore();
       }
 
       // ---------- Punkte der Tour (immer sichtbar) ----------
@@ -420,7 +461,9 @@ const TourKarte = (() => {
           const p = s.innen[Math.floor((n - 1) * anteil)];
           if (schild(c, s.text, p[0], p[1] + dy, s.farbe, platz, true)) return;
         }
-        // kein freier Platz: jeder Abschnitt bekommt trotzdem seine Beschriftung
+        // kein freier Platz: jeder Abschnitt bekommt trotzdem seine Beschriftung (außer er ist im Bild nur ein winziges Stück)
+        const xs = s.innen.map(q => q[0]), ys = s.innen.map(q => q[1]);
+        if (Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys) < 40) return;
         const p = s.innen[Math.floor((n - 1) * 0.5)];
         schild(c, s.text, p[0], p[1] - 17, s.farbe, { frei: () => true, belege: platz.belege }, true);
       });
@@ -434,6 +477,14 @@ const TourKarte = (() => {
       if (ppk >= NUMMERN_AB) {
         const gesetzt = [];
         let n = 0;
+        // Handeinträge zuerst und mit eigenem Zeichen
+        for (const [nr, l, f] of handSicht) {
+          const a = l.a, m = Math.floor(a.length / 4) * 2;
+          const [x, y] = bild(a[m], a[m + 1]);
+          if (x < 20 || x > st.w - 20 || y < 12 || y > st.h - 12) continue;
+          if (gesetzt.some(g => g[0] === nr && Math.abs(g[1] - x) < 90 && Math.abs(g[2] - y) < 60)) continue;
+          if (schild(c, '✎ ' + st.daten.tour_strecken[nr][1], x, y, f, platz, false)) gesetzt.push([nr, x, y]);
+        }
         for (const [nr, l, f] of nummerSicht) {
           const a = l.a, m = Math.floor(a.length / 4) * 2;
           const [x, y] = bild(a[m], a[m + 1]);
@@ -471,23 +522,46 @@ const TourKarte = (() => {
       ctx.fillStyle = c.tx; ctx.fillText(text, 12, y - 8);
     }
 
+    const rotton = c => (c.dunkel ? '#ff3b4e' : '#d0021b');
+
     // ---------- Antippen ----------
+    // Nächste Kante des Netzes, die "passt" (rote Lücke oder Handeintrag), in Fingerweite
+    function netzKante(px, py, toleranz) {
+      const [wx, wy] = welt(px, py), r = toleranz / st.s, istFein = pxJeKm() >= FEIN_AB;
+      let beste = null, d2 = toleranz * toleranz;
+      st.daten.tour_kanten.forEach((k, i) => {
+        if (!(st.manuell.has(i) || (st.luecken && !k[3].length && k[7] !== 0))) return;
+        const g = kanten[i];
+        if (g.x1 < wx - r - 0.02 || g.x0 > wx + r + 0.02 || g.y1 < wy - r - 0.02 || g.y0 > wy + r + 0.02) return;
+        const a = (istFein ? feineKante(i) : g).a;
+        let [ax, ay] = bild(a[0], a[1]);
+        for (let j = 2; j < a.length; j += 2) {
+          const [bx, by] = bild(a[j], a[j + 1]);
+          const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+          const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
+          const d = (ax + t * dx - px) ** 2 + (ay + t * dy - py) ** 2;
+          if (d < d2) { d2 = d; beste = i; }
+          ax = bx; ay = by;
+        }
+      });
+      return beste;
+    }
     function treffer(px, py, toleranz) {
       let beste = null, d2 = toleranz * toleranz;
       for (const [x, y, i] of sichtbar) {
         const d = (x - px) * (x - px) + (y - py) * (y - py);
         if (d < d2) { d2 = d; beste = i; }
       }
-      let zeile = -1, z2 = toleranz * toleranz;
+      let zeile = -1, kante = null, z2 = toleranz * toleranz;
       routeBild.forEach((pts, zi) => {
         for (let i = 1; i < pts.length; i++) {
           const ax = pts[i - 1][0], ay = pts[i - 1][1], dx = pts[i][0] - ax, dy = pts[i][1] - ay, l2 = dx * dx + dy * dy;
           const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
           const d = (ax + t * dx - px) ** 2 + (ay + t * dy - py) ** 2;
-          if (d < z2) { z2 = d; zeile = zi; }
+          if (d < z2) { z2 = d; zeile = zi; kante = routeKante[zi][t > 0.5 ? i : i - 1]; }
         }
       });
-      return { station: beste, zeile };
+      return { station: beste, zeile, kante, netz: zeile < 0 ? netzKante(px, py, toleranz) : null };
     }
 
     // ---------- Gesten ----------
@@ -562,6 +636,11 @@ const TourKarte = (() => {
       // route: { zeilen: [{ kanten, nr, schild }], punkte: [{ station, kurz }] } oder null (dann nur punkte)
       setzeRoute(route, punkte) { st.route = route; st.punkte = punkte || []; st.aktiv = -1; anfordern(); },
       waehle(zi) { st.aktiv = zi; anfordern(); },
+      setzeAenderungen,
+      setzeLuecken(an) { st.luecken = !!an; anfordern(); },
+      setzeVorschau(liste) { st.vorschau = liste || []; anfordern(); },
+      treffer,
+      zustand: () => ({ luecken: st.luecken, vorschau: st.vorschau.slice(), manuell: [...st.manuell] }),
       zoom, schieben, deutschland, zeigeStation, zeigeKanten, neu: anfordern,
       // für Prüfungen
       jetzt: zeichnen,

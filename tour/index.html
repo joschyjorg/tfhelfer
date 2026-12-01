@@ -31,6 +31,10 @@
       <div id="tpopMeta" class="mut"></div>
       <div id="tpopKnoepfe" class="tpopknoepfe"></div>
     </div>
+    <div class="tpluecken">
+      <button id="lueckenBtn" type="button" aria-pressed="false">Lücken</button>
+      <button id="lueckenListe" type="button" class="hide">Liste</button>
+    </div>
     <p class="tpquelle">© OpenStreetMap-Mitwirkende</p>
   </section>
 
@@ -44,6 +48,7 @@
         <div class="btnrow"><button type="button" id="tladen" class="primary">tour.json laden</button></div>
         <input type="file" id="tdatei" accept=".json,application/json" class="hide">
       </div>
+      <div id="tzuordnen" class="edwarnung hide" role="status"><span id="tzuordnenText"></span> <button type="button" id="tzuordnenAus">Abbrechen</button></div>
       <div id="tkoerper" class="hide">
         <div class="tpsuche">
           <input id="tsuche" type="search" placeholder="Betriebsstelle suchen und hinzufügen …" autocomplete="off" aria-label="Betriebsstelle suchen" enterkeyhint="search">
@@ -55,19 +60,80 @@
           <button type="button" id="tumkehren">⇄ Umkehren</button>
           <button type="button" id="tkopieren">Kopieren</button>
           <button type="button" id="tleeren">Zurücksetzen</button>
+          <button type="button" id="tkorrekturen" class="breit">Korrekturen (0)</button>
         </div>
         <div id="tfehler" class="errtxt" role="alert"></div>
         <div id="tergebnis"></div>
       </div>
+
+      <!-- Handeintrag zu einem Abschnitt -->
+      <section id="teditor" class="hide" aria-labelledby="edTitel">
+        <div class="tpkopf"><button type="button" class="tpzurueck">‹ Zurück</button><h2 id="edTitel">Strecke eintragen</h2></div>
+        <p id="edWo" class="edwo"></p>
+        <div id="edBereich">
+          <fieldset>
+            <legend>Gilt für</legend>
+            <label class="edwahl"><input type="radio" name="edart" value="abschnitt"> nur dieser Abschnitt</label>
+            <select id="edAbschnitt" class="hide" aria-label="Welcher Abschnitt"></select>
+            <label class="edwahl"><input type="radio" name="edart" value="luecke"> alle Abschnitte ohne Nummer bis zur nächsten markierten Station</label>
+            <label class="edwahl"><input type="radio" name="edart" value="zwischen"> zwischen zwei Stationen</label>
+            <div id="edZwischen" class="hide">
+              <label>von <select id="edVon"></select></label>
+              <label>bis <select id="edBis"></select></label>
+              <label class="edwahl"><input type="checkbox" id="edAlles"> auch Abschnitte mit Nummer überschreiben</label>
+            </div>
+          </fieldset>
+        </div>
+        <p id="edBetrifft" class="edbetrifft" role="status"></p>
+        <div id="edSchnell" class="edschnell" aria-label="Vorschläge aus den Nachbarabschnitten"></div>
+        <div class="edfelder">
+          <label>Strecke <input id="edNr" type="text" autocomplete="off" maxlength="14" placeholder="z. B. 448"></label>
+          <label>Region <select id="edRegion"></select></label>
+        </div>
+        <label class="ednotiz">Notiz (freiwillig) <input id="edNotiz" type="text" autocomplete="off" maxlength="200"></label>
+        <p id="edWarnung" class="edwarnung hide" role="status"></p>
+        <p id="edFehler" class="errtxt" role="alert"></p>
+        <div class="tpknoepfe zwei">
+          <button type="button" id="edSpeichern" class="primary">Speichern</button>
+          <button type="button" id="edLoeschen">Löschen</button>
+        </div>
+      </section>
+
+      <!-- Liste der Lücken -->
+      <section id="tlueckenAnsicht" class="hide" aria-labelledby="lkTitel">
+        <div class="tpkopf"><button type="button" class="tpzurueck">‹ Zurück</button><h2 id="lkTitel">Lücken</h2></div>
+        <p class="mut">Abschnitte ohne Nummer in geladenen Regionen. Nur zur Information.</p>
+        <label class="edwahl"><input type="checkbox" id="lkLang"> nur länger als 1 km</label>
+        <label class="edwahl"><input type="checkbox" id="lkHaupt"> nur auf Hauptstrecken</label>
+        <p id="lkHauptHinweis" class="mut hide">Für „Hauptstrecken“ bitte die neue tour.json laden.</p>
+        <p id="lkSumme" class="toursum" role="status"></p>
+        <ol id="lkListe" class="tourlist"></ol>
+      </section>
+
+      <!-- Meine Handeinträge -->
+      <section id="tkorrAnsicht" class="hide" aria-labelledby="koTitel">
+        <div class="tpkopf"><button type="button" class="tpzurueck">‹ Zurück</button><h2 id="koTitel">Korrekturen</h2></div>
+        <p class="mut">Ihre Einträge. Sie bleiben beim Laden einer neuen tour.json erhalten und sind Teil der Sicherung.</p>
+        <ol id="koListe" class="tourlist"></ol>
+        <div class="btnrow"><button type="button" id="koAlle">Alle zurücksetzen</button></div>
+      </section>
     </div>
   </aside>
 </main>
+
+<dialog id="tfrage" class="tpfrage" aria-labelledby="tfrageTitel">
+  <h2 id="tfrageTitel">Bitte bestätigen</h2>
+  <p id="tfrageText"></p>
+  <div class="btnrow"><button type="button" id="tfrageNein">Abbrechen</button><button type="button" id="tfrageJa" class="primary">Ja</button></div>
+</dialog>
 
 <script src="../js/geo.js"></script>
 <script src="../js/suche.js"></script>
 <script src="../js/storage.js"></script>
 <script src="../js/tour-netz.js"></script>
+<script src="../js/tour-korrektur.js"></script>
 <script src="../js/tour-karte.js"></script>
 <script src="../js/tour-seite.js"></script>
+<script src="../js/tour-bearbeiten.js"></script>
 </body>
 </html>

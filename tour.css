@@ -60,6 +60,43 @@
 .tourab{grid-column:1 / -1;overflow-wrap:anywhere;font-weight:400}
 .tourauch{grid-column:1 / -1;color:var(--mut);font-weight:600;font-size:.92em;overflow-wrap:anywhere;margin-top:2px}
 
+/* Lücken, Handeinträge, Korrekturen */
+.tpluecken{position:absolute;left:8px;top:8px;display:flex;gap:6px}
+.tpluecken button{min-height:44px;height:44px;padding:0 12px;font-weight:800}
+.tpluecken button[aria-pressed="true"]{background:#d0021b;border-color:#d0021b;color:#fff}
+.tpknoepfe .breit{grid-column:1 / -1}
+.tpknoepfe.zwei{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:10px}
+.tpkopf{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+.tpkopf h2{margin:0;font-size:1.2em;min-width:0}
+.tpkopf button{flex:0 0 auto;min-height:44px}
+.tppanel fieldset{margin:0;padding:6px 8px;border:2px solid var(--bd);border-radius:10px;min-width:0}
+.tppanel legend{font-weight:800;padding:0 4px}
+.edwahl{display:flex;align-items:center;gap:10px;min-height:44px;line-height:1.2}
+.edwahl input{flex:0 0 22px;width:22px;height:22px;margin:0}
+.tppanel select,.edfelder input,.ednotiz input{width:100%;min-width:0;min-height:48px;padding:4px 8px;border:2px solid var(--bd);border-radius:10px;background:var(--panel);color:var(--tx);font:inherit}
+#edZwischen label{display:block;margin-bottom:4px}
+#edZwischen label.edwahl{display:flex}
+.edwo{margin:0 0 6px;font-weight:800;overflow-wrap:anywhere}
+.edbetrifft{margin:6px 0;font-weight:700;overflow-wrap:anywhere}
+.edschnell{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.edschnell button{min-height:44px;font-weight:800}
+.edfelder{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:6px}
+.edfelder label,.ednotiz{display:block;font-weight:700}
+.edwarnung{margin:8px 0 0;padding:6px 10px;border:3px solid var(--warnbg);border-radius:10px;font-weight:700}
+#edFehler:empty{display:none}
+.tourlist li.manuell .tpabschnitt{border-left:8px solid var(--tx)}
+.tourlist li.vorschlag .tpabschnitt{border-style:dashed;border-width:3px}
+.tourmarke{grid-column:1 / -1;font-weight:800;font-size:.92em;overflow-wrap:anywhere}
+.vorknoepfe{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:3px}
+.vorknoepfe button{min-height:48px;font-weight:800}
+.lkname{overflow-wrap:anywhere}
+.korr{padding:8px 10px;border:2px solid var(--bd);border-radius:10px;background:var(--panel)}
+.korr p{margin:0 0 3px;overflow-wrap:anywhere}
+.korr .schlecht{font-weight:800;border:3px solid var(--warnbg);border-radius:8px;padding:3px 8px}
+.korr .tpknoepfe{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+.tpfrage{max-width:min(420px,calc(100vw - 32px));border:3px solid var(--tx);border-radius:12px;background:var(--panel);color:var(--tx)}
+.tpfrage::backdrop{background:rgba(0,0,0,.5)}
+
 /* Hochformat (Tablet und Telefon): Karte oben, Liste unten als ausziehbarer Bereich */
 @media (orientation:portrait){
   .tourseite main.tp{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}

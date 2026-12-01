@@ -8,6 +8,7 @@ let meta = { lastBackup: null, dirty: false };
 function hasPersonalData() {
   return !!(state.personal && state.personal.stations && Object.keys(state.personal.stations).length);
 }
+let korrekturZahl = 0;    // Handeinträge zu "Tour planen" (auch sie gehören in die Sicherung)
 function daysSince(iso) {
   if (!iso) return null;
   const ms = Date.now() - new Date(iso).getTime();
@@ -27,7 +28,9 @@ function msg(text, isError) {
 
 // ---------- Anzeige: Info und Erinnerung auf dem Hauptbildschirm ----------
 async function updateDataUi() {
-  const has = hasPersonalData();
+  const korr = await Store.loadKorrekturen();
+  korrekturZahl = korr ? korr.eintraege.length : 0;
+  const has = hasPersonalData() || korrekturZahl > 0;
   const d = daysSince(meta.lastBackup);
   let line;
   if (!has) line = 'Keine persönlichen Daten auf dem Tablet. Mit „Laden“ eine Datei (personal.json oder Sicherung) einlesen.';
@@ -79,6 +82,10 @@ function confirmAsk(title, text, yes) {
 
 // ---------- Daten ersetzen (Laden / Wiederherstellen) ----------
 async function replaceData(personal, merkpunkte, opts) {
+  // Handeinträge: nur ersetzen, wenn die Datei welche enthält; die bisherigen werden mit aufbewahrt
+  const korrJetzt = await Store.loadKorrekturen();
+  await Store.saveKorrekturenVorLaden(korrJetzt || { format: 'tf-helfer-korrekturen', format_version: 1, eintraege: [] });
+  if (opts && opts.korrekturen) await Store.saveKorrekturen(opts.korrekturen);
   const prev = await Store.loadPersonal();
   if (prev && prev.stations && Object.keys(prev.stations).length) await Store.saveBeforeLoad(prev); // „letzte Version vor Laden“
   await Store.savePersonal(personal);
@@ -103,15 +110,31 @@ async function doLaden(file) {
     msg('Geladen: Daten für „Tour planen“ (' + r.anzahl + ' Betriebsstellen, ganz Deutschland; Streckennummern: ' + (r.tour.regionen || []).join(', ') + '). Die übrigen Daten wurden nicht geändert.');
     return;
   }
+  // Sicherung ohne Betriebsstellen (z. B. vom Telefon, nur mit Handeinträgen): die vorhandenen Daten bleiben
+  if (!r.anzahl && (r.korrekturen || r.tour)) {
+    if (r.korrekturen) {
+      const alt = await Store.loadKorrekturen();
+      if (alt && alt.eintraege.length) {
+        const ja = await confirmAsk('Korrekturen ersetzen', 'Die ' + alt.eintraege.length + ' Korrekturen auf diesem Gerät werden durch die ' + r.korrekturen.eintraege.length + ' aus der Datei ersetzt.', 'Ersetzen');
+        if (!ja) { msg('Abgebrochen. Nichts wurde geändert.'); return; }
+        await Store.saveKorrekturenVorLaden(alt);
+      }
+      await Store.saveKorrekturen(r.korrekturen);
+    }
+    if (r.tour) await Store.saveTour(r.tour);
+    await updateDataUi();
+    msg('Geladen aus ' + file.name + ': nur „Tour planen“. Die Betriebsstellen-Daten wurden nicht geändert.');
+    return;
+  }
   if (hasPersonalData()) {
     const ok = await confirmAsk('Daten ersetzen',
       'Alle Daten auf dem Tablet werden ersetzt. Datei: ' + file.name + ' (' + r.art + ', ' + r.anzahl + ' Betriebsstellen). ' +
       'Die bisherigen Daten werden vorher als „letzte Version vor Laden“ aufbewahrt.', 'Ersetzen');
     if (!ok) { msg('Abgebrochen. Nichts wurde geändert.'); return; }
   }
-  await replaceData(r.personal, r.merkpunkte);
+  await replaceData(r.personal, r.merkpunkte, { korrekturen: r.korrekturen });
   if (r.tour) await Store.saveTour(r.tour);   // fehlt sie in der Datei, bleiben vorhandene Tour-Daten erhalten
-  msg('Geladen: ' + r.anzahl + ' Betriebsstellen aus ' + file.name + '.');
+  msg('Geladen: ' + r.anzahl + ' Betriebsstellen' + (r.korrekturen ? ' und ' + r.korrekturen.eintraege.length + ' Korrekturen zu „Tour planen“' : '') + ' aus ' + file.name + '.');
 }
 
 async function doRestore() {
@@ -120,14 +143,16 @@ async function doRestore() {
   const ok = await confirmAsk('Vorherige Version wiederherstellen',
     'Alle Daten auf dem Tablet werden ersetzt durch die Version vom ' + fmtLocalDate(prev.savedAt) + ' („letzte Version vor Laden“). Die jetzigen Daten werden dafür aufbewahrt.', 'Wiederherstellen');
   if (!ok) return;
-  await replaceData(prev.data, null, { fromRestore: true });
+  const korr = await Store.loadKorrekturenVorLaden();
+  await replaceData(prev.data, null, { fromRestore: true, korrekturen: korr });
   msg('Vorherige Version wiederhergestellt.');
 }
 
 // ---------- Sichern ----------
 async function doSichern() {
-  if (!hasPersonalData()) { msg('Keine Daten zum Sichern.', true); return; }
-  const data = buildSicherung(state.personal, await Store.loadMerkpunkte(), await Store.loadTour());
+  const korr = await Store.loadKorrekturen();
+  if (!hasPersonalData() && !(korr && korr.eintraege.length)) { msg('Keine Daten zum Sichern.', true); return; }
+  const data = buildSicherung(state.personal, await Store.loadMerkpunkte(), await Store.loadTour(), korr);
   const name = sicherungFileName(new Date());
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');

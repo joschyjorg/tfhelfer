@@ -129,8 +129,24 @@ const TourNetz = (() => {
       if (j > 0 && j < out.length && out[j - 1].nr === out[j].nr) { out[j - 1].nach = out[j].nach; out[j - 1].km += out[j].km; out[j - 1].kanten.push(...out[j].kanten); out.splice(j, 1); }
       j--;
     }
-    out.forEach(r => { r.auch = nebenher(g, r); });
-    return out;
+    const fertig = g.art ? trennen(g, out) : out;
+    fertig.forEach(r => { if (r.art === undefined) r.art = ''; r.auch = nebenher(g, r); });
+    return fertig;
+  }
+
+  // Handeinträge und Vorschläge bekommen eigene Zeilen (g.art(d): '' | 'manuell' | 'vorschlag')
+  function trennen(g, liste) {
+    const aus = [];
+    for (const r of liste) {
+      let a = 0;
+      for (let i = 1; i <= r.kanten.length; i++) {
+        if (i < r.kanten.length && g.art(r.kanten[i]) === g.art(r.kanten[a])) continue;
+        const stueck = r.kanten.slice(a, i);
+        aus.push({ nr: r.nr, art: g.art(stueck[0]), von: von(g, stueck[0]), nach: nach(g, stueck[stueck.length - 1]), km: km(g, stueck), kanten: stueck });
+        a = i;
+      }
+    }
+    return aus;
   }
 
   // Weitere Nummern, die auf Teilen der Zeile liegen oder direkt nebenher laufen ("auch: N"). Keine wird bevorzugt:
