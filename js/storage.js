@@ -89,8 +89,9 @@ function buildSicherung(personal, merkpunkte, tour) {
 }
 // Daten für "Tour planen" (Datei tour.json)
 function istTourDaten(o) {
-  return !!o && o.format === 'tf-helfer-tour' && o.format_version === 1 &&
-    Array.isArray(o.tour_strecken) && Array.isArray(o.tour_stationen) && Array.isArray(o.tour_kanten);
+  return !!o && o.format === 'tf-helfer-tour' && o.format_version === 2 &&
+    Array.isArray(o.tour_strecken) && Array.isArray(o.tour_stationen) && Array.isArray(o.tour_kanten) &&
+    Array.isArray(o.tour_linien) && !!o.tour_kacheln;
 }
 function localDateStamp(d) {
   const p = n => String(n).padStart(2, '0');
@@ -106,7 +107,7 @@ function parseDatei(text) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, fehler: 'Unbekanntes Dateiformat.' };
   if (obj.format === 'tf-helfer-tour') {
     return istTourDaten(obj) ? { ok: true, nurTour: true, tour: obj, art: 'Tour-Daten', anzahl: obj.tour_stationen.length }
-      : { ok: false, fehler: 'Die Tour-Datei ist unvollständig oder aus einer neueren Version.' };
+      : { ok: false, fehler: obj.format_version === 1 ? 'Das ist eine alte Tour-Datei ohne Karte. Bitte die neue tour.json laden.' : 'Die Tour-Datei ist unvollständig oder aus einer neueren Version.' };
   }
   let personal, merkpunkte = null, art, tour = null;
   if (obj.format === SICHERUNG_FORMAT) {

@@ -27,15 +27,10 @@ function stationEntries() {
 // ---------- Auswahl einer Betriebsstelle ----------
 const pick = { opts: null, idx: [], byRil: new Map(), tab: 'suche', strecke: null, rows: [], shown: 0 };
 
-// Eigene Liste (Tour planen): eigener Merker für "Zuletzt verwendet"
-const recentKey = () => (pick.opts && pick.opts.recentKey) || 'tf.recentSt';
-// Gemerkt wird ein Schlüssel, der auch nach neu geladenen Daten gilt (bei eigenen Listen Ril 100 oder Name)
-const merkWert = e => (pick.opts && pick.opts.entries ? e.rilText || e.name : e.ril);
 function remember(ril) {
   const e = pick.byRil.get(ril);
   if (!e) return;
-  const w = merkWert(e);
-  store.set(recentKey(), JSON.stringify([w].concat(loadList(recentKey()).filter(x => x !== w)).slice(0, RECENT_STATIONS)));
+  store.set('tf.recentSt', JSON.stringify([ril].concat(loadList('tf.recentSt').filter(x => x !== ril)).slice(0, RECENT_STATIONS)));
 }
 
 function pickRow(e, onRoute) {
@@ -43,7 +38,7 @@ function pickRow(e, onRoute) {
   b.type = 'button';
   b.dataset.ril = e.ril;
   b.append(el('span', 'bsname', e.name));
-  const meta = [e.typ, e.strecken.length ? 'Strecke ' + e.strecken.join(', ') : '', pick.opts && pick.opts.entries ? e.rilText : rilText(e.ril), e.ungefaehr ? 'Position ungefähr' : ''].filter(Boolean).join(' · ');
+  const meta = [e.typ, e.strecken.length ? 'Strecke ' + e.strecken.join(', ') : '', rilText(e.ril), e.ungefaehr ? 'Position ungefähr' : ''].filter(Boolean).join(' · ');
   b.append(el('span', 'bsmeta', meta));
   return b;
 }
@@ -74,8 +69,7 @@ function setRows(rows, emptyText) {
 function renderSearch() {
   const q = $('pickSearch').value.trim();
   if (q) { setRows(Suche.search(pick.idx, q), 'Keine Betriebsstelle gefunden'); return; }
-  const byMerk = new Map(pick.idx.map(e => [merkWert(e), e]));
-  const recent = loadList(recentKey()).map(r => byMerk.get(r)).filter(Boolean);
+  const recent = loadList('tf.recentSt').map(r => pick.byRil.get(r)).filter(Boolean);
   const rows = [];
   if (recent.length) rows.push('Zuletzt verwendet', ...recent, 'Alle Betriebsstellen');
   setRows(rows.concat(pick.idx), 'Keine Betriebsstellen in den Daten');
@@ -129,10 +123,9 @@ function setTab(tab) {
 
 // opts: { title, onPick(ril), keepOpen (Betriebsstellen: Fenster bleibt offen, darüber öffnet sich Details) }
 function openPicker(opts) {
-  if (!state.net && !opts.entries) return;
+  if (!state.net) return;
   pick.opts = opts;
-  pick.idx = Suche.index(opts.entries || stationEntries());
-  $('pickDlg').querySelector('.tabs').classList.toggle('hide', !!opts.entries);   // "Nach Strecke" gilt nur für die geladenen Streckenbuch-Daten
+  pick.idx = Suche.index(stationEntries());
   pick.byRil = new Map(pick.idx.map(e => [e.ril, e]));
   $('pickTitle').textContent = opts.title;
   $('pickSearch').value = '';

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Tf-Tour</title>
+<meta name="theme-color" content="#0f151d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/tour-192.png">
+<link rel="apple-touch-icon" href="../icons/tour-192.png">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../tour.css">
+</head>
+<body class="tourseite">
+<header class="top">
+  <a id="zurueck" class="knopf hide" href="../">‹ Tf-Helfer</a>
+  <h1>Tour planen</h1>
+  <button id="themeBtn" class="topbtn" type="button" aria-label="Hell oder Dunkel umschalten">☾</button>
+</header>
+
+<main class="tp">
+  <section class="tpmap" aria-label="Karte">
+    <canvas id="tkarte" role="img" aria-label="Netzkarte Deutschland, Norden oben"></canvas>
+    <div class="tpzoom">
+      <button id="zplus" type="button" aria-label="Vergrößern">+</button>
+      <button id="zminus" type="button" aria-label="Verkleinern">−</button>
+      <button id="zde" type="button" aria-label="Ganz Deutschland oder ganze Tour" title="Alles zeigen">⤢</button>
+    </div>
+    <div id="tpop" class="tpop hide" role="dialog" aria-labelledby="tpopName">
+      <div class="tpopkopf"><b id="tpopName"></b><button id="tpopZu" type="button" aria-label="Schließen">✕</button></div>
+      <div id="tpopMeta" class="mut"></div>
+      <div id="tpopKnoepfe" class="tpopknoepfe"></div>
+    </div>
+    <p class="tpquelle">© OpenStreetMap-Mitwirkende</p>
+  </section>
+
+  <aside id="panel" class="tppanel">
+    <button id="panelGriff" type="button" class="tpgriff" aria-expanded="true"><span id="griffText">Route</span><span aria-hidden="true" class="pfeil">▾</span></button>
+    <div class="tpinhalt">
+      <p class="tphinweis">Hilfe zum Finden der Streckennummern, ohne Gewähr — nicht zum Fahren.</p>
+      <p id="tstatus" class="mut" role="status">Daten werden geladen …</p>
+      <div id="tleer" class="hide">
+        <p>Auf diesem Gerät fehlen die Daten für „Tour planen“ (Datei <b>tour.json</b>).</p>
+        <div class="btnrow"><button type="button" id="tladen" class="primary">tour.json laden</button></div>
+        <input type="file" id="tdatei" accept=".json,application/json" class="hide">
+      </div>
+      <div id="tkoerper" class="hide">
+        <div class="tpsuche">
+          <input id="tsuche" type="search" placeholder="Betriebsstelle suchen und hinzufügen …" autocomplete="off" aria-label="Betriebsstelle suchen" enterkeyhint="search">
+          <div id="tvorschlaege" class="tpvorschlaege hide" role="listbox"></div>
+        </div>
+        <ol id="tpunkte" class="tppunkte" aria-label="Punkte der Tour"></ol>
+        <p id="tanleitung" class="mut">Betriebsstelle auf der Karte antippen oder oben suchen.</p>
+        <div class="tpknoepfe">
+          <button type="button" id="tumkehren">⇄ Umkehren</button>
+          <button type="button" id="tkopieren">Kopieren</button>
+          <button type="button" id="tleeren">Zurücksetzen</button>
+        </div>
+        <div id="tfehler" class="errtxt" role="alert"></div>
+        <div id="tergebnis"></div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<script src="../js/geo.js"></script>
+<script src="../js/suche.js"></script>
+<script src="../js/storage.js"></script>
+<script src="../js/tour-netz.js"></script>
+<script src="../js/tour-karte.js"></script>
+<script src="../js/tour-seite.js"></script>
+</body>
+</html>

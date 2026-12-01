@@ -100,7 +100,7 @@ async function doLaden(file) {
   if (r.nurTour) {   // nur "Tour planen": die übrigen Daten bleiben unberührt
     if (!(await Store.saveTour(r.tour))) { msg('Die Tour-Daten konnten nicht gespeichert werden.', true); return; }
     await updateDataUi();
-    msg('Geladen: Daten für „Tour planen“ (' + r.anzahl + ' Betriebsstellen, Regionen ' + (r.tour.regionen || []).join(', ') + '). Die übrigen Daten wurden nicht geändert.');
+    msg('Geladen: Daten für „Tour planen“ (' + r.anzahl + ' Betriebsstellen, ganz Deutschland; Streckennummern: ' + (r.tour.regionen || []).join(', ') + '). Die übrigen Daten wurden nicht geändert.');
     return;
   }
   if (hasPersonalData()) {
@@ -178,5 +178,8 @@ $('infoBtn').addEventListener('click', () => { updateDataUi(); updateSysInfo(); 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* ohne Offline-Cache weiterarbeiten */ }); });
 }
+
+// "Tour planen" ist eine eigene Seite (eigene Installation möglich); ihre Daten werden erst dort gelesen
+$('tourBtn').onclick = () => { $('menuDlg').close(); modalHistory.whenIdle(() => { location.href = 'tour/?von=helfer'; }); };
 
 window.tfData = { replaceData, doLaden, doSichern, parseDatei, getMeta: () => meta };

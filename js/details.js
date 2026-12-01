@@ -10,6 +10,7 @@ const modalHistory = (function () {
   const stack = [];          // offene Ebenen, oberste zuletzt
   const queue = [];          // wartende Verlaufsbefehle: { type: 'push'|'back', layer }
   let waiting = null;        // läuft gerade ein eigenes history.back()?
+  const fertig = [];         // warten, bis alle Verlaufsbefehle ausgeführt sind
   function run() {
     while (!waiting && queue.length) {
       const op = queue.shift();
@@ -21,6 +22,7 @@ const modalHistory = (function () {
         }
       } catch (e) { clearTimeout(waiting); waiting = null; /* ohne Verlauf weiterarbeiten */ }
     }
+    if (!waiting && !queue.length) fertig.splice(0).forEach(f => f());
   }
   window.addEventListener('popstate', () => {
     if (waiting) { clearTimeout(waiting); waiting = null; run(); return; }
@@ -29,6 +31,8 @@ const modalHistory = (function () {
   });
   return {
     stack,
+    // erst ausführen, wenn der Verlauf aufgeräumt ist (z. B. vor dem Wechsel auf eine andere Seite)
+    whenIdle(f) { fertig.push(f); run(); },
     opened(layer) { stack.push(layer); queue.push({ type: 'push', layer }); run(); },
     // Ebene wurde auf anderem Weg geschlossen (Kreuz, Schließen, Esc)
     closed(layer) {

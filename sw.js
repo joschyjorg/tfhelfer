@@ -2,13 +2,16 @@
 // Service Worker: macht die App offline startfähig.
 // VERSION wird beim Bauen des Pakets (tools/paket_bauen.py) auf einen neuen Wert gesetzt, also bei jeder Veröffentlichung neu.
 // Dadurch bekommt jede Veröffentlichung einen frischen Cache; alte Caches werden gelöscht.
-const VERSION = '20261130-152442';
+const VERSION = '20261201-071731';
 const CACHE = 'tf-helfer-' + VERSION;
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest', 'network.json', 'hintergrund.json',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
   'js/version.js', 'js/geo.js', 'js/route.js', 'js/map.js', 'js/sim.js', 'js/gps.js', 'js/storage.js',
-  'js/suche.js', 'js/app.js', 'js/details.js', 'js/auswahl.js', 'js/tour.js', 'js/daten.js', 'js/update.js'
+  'js/suche.js', 'js/app.js', 'js/details.js', 'js/auswahl.js', 'js/daten.js', 'js/update.js',
+  // Seite "Tour planen" (eigene Installation "Tf-Tour", gemeinsamer Offline-Speicher)
+  'tour/', 'tour/index.html', 'tour/manifest.webmanifest', 'tour.css', 'js/tour-netz.js', 'js/tour-karte.js', 'js/tour-seite.js',
+  'icons/tour-192.png', 'icons/tour-512.png', 'icons/tour-maskable-512.png'
 ];
 const NETWORK_TIMEOUT_MS = 4000;
 
@@ -48,7 +51,8 @@ async function networkFirst(req) {
     const hit = await cache.match(req.url, { ignoreSearch: true });
     if (hit) return hit;
     if (req.mode === 'navigate') {
-      const page = (await cache.match('index.html')) || (await cache.match('./'));
+      const tour = new URL(req.url).pathname.includes('/tour/');
+      const page = tour ? await cache.match('tour/index.html') : (await cache.match('index.html')) || (await cache.match('./'));
       if (page) return page;
     }
     throw e;
