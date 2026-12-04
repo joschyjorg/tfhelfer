@@ -2,7 +2,7 @@
 // Service Worker: macht die App offline startfähig.
 // VERSION wird beim Bauen des Pakets (tools/paket_bauen.py) auf einen neuen Wert gesetzt, also bei jeder Veröffentlichung neu.
 // Dadurch bekommt jede Veröffentlichung einen frischen Cache; alte Caches werden gelöscht.
-const VERSION = '20261204-110638';
+const VERSION = '20261204-184835';
 const CACHE = 'tf-helfer-' + VERSION;
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest', 'network.json', 'hintergrund.json',
@@ -10,7 +10,7 @@ const FILES = [
   'js/version.js', 'js/geo.js', 'js/route.js', 'js/map.js', 'js/sim.js', 'js/gps.js', 'js/storage.js',
   'js/suche.js', 'js/app.js', 'js/details.js', 'js/auswahl.js', 'js/daten.js', 'js/update.js',
   // Seite "Tour planen" (eigene Installation "Tf-Tour", gemeinsamer Offline-Speicher)
-  'tour/', 'tour/index.html', 'tour/manifest.webmanifest', 'tour.css', 'js/tour-netz.js', 'js/tour-korrektur.js', 'js/tour-bearbeiten.js', 'js/tour-karte.js', 'js/tour-seite.js',
+  'tour/', 'tour/index.html', 'tour/manifest.webmanifest', 'tour.css', 'js/tour-netz.js', 'js/tour-korrektur.js', 'js/tour-bearbeiten.js', 'js/tour-touren.js', 'js/tour-karte.js', 'js/tour-seite.js',
   'icons/tour-192.png', 'icons/tour-512.png', 'icons/tour-maskable-512.png'
 ];
 const NETWORK_TIMEOUT_MS = 4000;

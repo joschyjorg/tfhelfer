@@ -14,7 +14,7 @@ function el(tag, cls, text) {
   return e;
 }
 
-const seite = { netz: null, suchIndex: [], punkte: [], zeilen: [], aktiv: -1, text: '' };
+const seite = { netz: null, suchIndex: [], punkte: [], zeilen: [], aktiv: -1, text: '', meiden: speicher.get('tf.sfsMeiden') !== '0' };
 const zahl = k => k.toFixed(1).replace('.', ',') + ' km';
 const station = i => seite.netz.daten.tour_stationen[i];
 const name = i => station(i)[1];
@@ -104,6 +104,8 @@ function punkteZeichnen() {
   });
   $('tanleitung').classList.toggle('hide', n >= 2);
   $('tumkehren').disabled = n < 2;
+  $('tspeichern').disabled = n < 2;
+  $('trueck').disabled = n < 2;
   $('tleeren').disabled = n === 0;
 }
 
@@ -145,6 +147,13 @@ function ziehbar(griff, li) {
 }
 
 $('tumkehren').onclick = () => punkteAendern(seite.punkte.slice().reverse());
+$('trueck').onclick = () => punkteAendern(seite.punkte.slice().reverse());
+function meidenSetzen(an) {
+  seite.meiden = !!an;
+  $('tsfs').checked = seite.meiden;
+  speicher.set('tf.sfsMeiden', seite.meiden ? '1' : '0');
+}
+$('tsfs').onchange = () => { meidenSetzen($('tsfs').checked); rechnen(); if (seite.zeilen.length) karte.zeigeKanten(seite.kanten); };
 $('tleeren').onclick = () => { popZu(); punkteAendern([]); karte.deutschland(); };
 
 // ---------- Weg rechnen ----------
@@ -165,7 +174,8 @@ function rechnen() {
   }
   const g = seite.netz;
   const t0 = performance.now();
-  const w = TourNetz.weg(g, seite.punkte);
+  const suchNetz = Object.assign({}, g, { meiden: seite.meiden });
+  const w = TourNetz.weg(suchNetz, seite.punkte);
   if (!w.kanten) {
     $('tfehler').textContent = 'Kein Weg zwischen ' + name(w.fehlt[0]) + ' und ' + name(w.fehlt[1]) + ' in den Daten.';
     karte.setzeRoute(null, marken);
@@ -177,7 +187,7 @@ function rechnen() {
   const anzeige = TourKorrektur.mitVorschlaegen(seite.stand, vorschlaege);
   seite.vorschlaege = vorschlaege;
   const zeilen = TourNetz.zeilen(anzeige, w.kanten);
-  const andere = TourNetz.andereWege(g, seite.punkte, w.kanten);
+  const andere = TourNetz.andereWege(suchNetz, seite.punkte, w.kanten);
   seite.rechenzeit = performance.now() - t0;
   seite.zeilen = zeilen;
   seite.kanten = w.kanten;
@@ -199,7 +209,13 @@ function rechnen() {
     // Ohne Nummer, Vorschlag oder Handeintrag: Antippen öffnet auch den Handeintrag
     const bearbeitbar = r.nr < 0 || r.art !== '';
     b.onclick = () => { abschnittWaehlen(zi, true); if (bearbeitbar) Bearbeiten.ausZeile(zi); };
-    li.append(b);
+    const zeile = el('div', 'tpzeile');
+    const stift = el('button', 'tpaendern', '✎');
+    stift.type = 'button';
+    stift.setAttribute('aria-label', 'Nummer dieses Abschnitts ändern');
+    stift.onclick = () => { abschnittWaehlen(zi, true); Bearbeiten.ausZeile(zi); };
+    zeile.append(b, stift);
+    li.append(zeile);
     if (r.art === 'vorschlag') {
       const knoepfe = el('div', 'vorknoepfe');
       const ja = el('button', 'primary vorja', '✓ Übernehmen'), nein = el('button', 'vornein', '✕ Ablehnen');
@@ -391,6 +407,10 @@ function datenUebernehmen(daten) {
   const stand = new Date(daten.erstellt);
   $('tstatus').textContent = 'Streckennummern: ' + daten.regionen.join(', ') + (isNaN(stand) ? '' : ' · Stand ' + stand.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }));
   karte.setzeDaten(daten);
+  const kenntSfs = daten.tour_kanten.length > 0 && daten.tour_kanten[0].length > 9;
+  $('tsfs').disabled = !kenntSfs;
+  $('tsfs').checked = seite.meiden;
+  $('tsfsHinweis').classList.toggle('hide', kenntSfs);
   karte.setzeAenderungen(seite.stand.daten, seite.stand.manuell.keys());
   Bearbeiten.nachDaten();
   let alt = [];

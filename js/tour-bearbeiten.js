@@ -12,7 +12,7 @@ const Bearbeiten = (() => {
   let neuZuordnen = null;      // id eines Eintrags, der neu zugeordnet werden soll
 
   // ---------- Ansichten im Bereich neben/unter der Karte ----------
-  const ANSICHTEN = { route: 'tkoerper', editor: 'teditor', luecken: 'tlueckenAnsicht', korr: 'tkorrAnsicht' };
+  const ANSICHTEN = { route: 'tkoerper', editor: 'teditor', luecken: 'tlueckenAnsicht', korr: 'tkorrAnsicht', tourForm: 'ttourForm', touren: 'ttourenAnsicht' };
   let jetzt = 'route', vorher = [];
   let verlauf = false, zurueckOffen = 0;       // höchstens EIN Eintrag im Verlauf, solange eine Unteransicht offen ist ("Zurück" von Android)
   function verlaufMerken() { if (!verlauf && !zurueckOffen) { history.pushState({ tfTour: 1 }, ''); verlauf = true; } }
@@ -32,6 +32,7 @@ const Bearbeiten = (() => {
     $('panel').querySelector('.tpinhalt').scrollTop = 0;
     if (name === 'luecken') lueckenZeichnen();
     if (name === 'korr') korrekturenZeichnen();
+    if (name === 'touren') Touren.zeichnen();
     if (name === 'route') { vorher = []; verlaufLoesen(); } else verlaufMerken();
   }
   function oeffne(name) { if (name !== jetzt) vorher.push(jetzt); panelOffen(true); popZu(); zeige(name); }
@@ -124,8 +125,47 @@ const Bearbeiten = (() => {
       return [...new Set(TourKorrektur.bereich(ed.kontext, art, { s1: Number($('edVon').value), s2: Number($('edBis').value), alles }, ohneAuto))];
     }
     const pos = art === 'abschnitt' && !$('edAbschnitt').classList.contains('hide') ? Number($('edAbschnitt').value) : ed.pos;
-    return [...new Set(TourKorrektur.bereich(ed.kontext, art, { pos }, ohne))];
+    return [...new Set(TourKorrektur.bereich(ed.kontext, art, { pos }, gleicheArt(pos)))];
   }
+  function gleicheArt(pos) {
+    const start = ed.kontext[pos] >> 1;
+    if (ohne(start)) return ohne;
+    const sig = i => eff(i)[3].slice().sort().join();
+    const s = sig(start);
+    return i => sig(i) === s;
+  }
+
+  // Nummern, die laut Daten (ohne Handeinträge) auf den betroffenen Abschnitten liegen
+  function nummernDort(kanten) {
+    const alle = new Set();
+    kanten.forEach(i => { const k = seite.basis.tour_kanten[i]; k[3].concat(k[6] || []).forEach(x => alle.add(x)); });
+    return [...alle].map(x => { const s = seite.basis.tour_strecken[x]; return { nr: s[1], buecher: s[0], region: s[0].split('/')[0] }; })
+      .sort((a, b) => a.nr.localeCompare(b.nr, 'de', { numeric: true }));
+  }
+  function auchZeichnen() {
+    const box = $('edAuchListe');
+    const haupt = $('edNr').value.trim(), region = $('edRegion').value;
+    const liste = nummernDort(ed.betroffen).filter(x => !(x.nr === haupt && x.buecher.split('/').includes(region)));
+    box.replaceChildren();
+    $('edAuch').classList.toggle('hide', !liste.length);
+    liste.forEach(x => {
+      const zeile = el('div', 'edzeile');
+      const label = el('label', 'edwahl');
+      const haken = el('input');
+      haken.type = 'checkbox';
+      const key = x.nr + '|' + x.region;
+      haken.checked = !ed.verbergen.has(key);
+      haken.dataset.key = key;
+      haken.onchange = () => { if (haken.checked) ed.verbergen.delete(key); else ed.verbergen.set(key, { nr: x.nr, region: x.region }); };
+      label.append(haken, document.createTextNode(x.nr + ' (' + x.buecher + ')'));
+      const b = el('button', 'edhaupt', 'als Haupt');
+      b.type = 'button';
+      b.onclick = () => { $('edNr').value = x.nr; $('edRegion').value = x.region; ed.verbergen.delete(key); warnung(); auchZeichnen(); };
+      zeile.append(label, b);
+      box.append(zeile);
+    });
+  }
+  const istSfs = kanten => kanten.length > 0 && kanten.every(i => eff(i)[9] === 1);
 
   function vorschauZeigen(zoomen) {
     const art = ed.fest ? '' : artGewaehlt();
@@ -152,6 +192,8 @@ const Bearbeiten = (() => {
     $('edBetrifft').textContent = text;
     $('edSpeichern').disabled = !kanten.length;
     schnellKnoepfe();
+    auchZeichnen();
+    if (!ed.sfsGeaendert) $('edSfs').checked = istSfs(kanten);
     if (zoomen && kanten.length) requestAnimationFrame(() => requestAnimationFrame(() => karte.zeigeKanten(kanten.map(i => 2 * i))));
   }
 
@@ -195,7 +237,8 @@ const Bearbeiten = (() => {
     const alt = opt.eintrag || (neuZuordnen && seite.korr.eintraege.find(e => e.id === neuZuordnen)) || null;
     const aendern = !!opt.eintrag;
     if (!aendern && alt) opt.zuordnen = true;
-    ed = { kontext: opt.kontext || [], pos: opt.pos || 0, auswahl: opt.auswahl || [], eintrag: alt, zuordnen: !!opt.zuordnen, fest: null, betroffen: [] };
+    ed = { kontext: opt.kontext || [], pos: opt.pos || 0, auswahl: opt.auswahl || [], eintrag: alt, zuordnen: !!opt.zuordnen, fest: null, betroffen: [],
+      verbergen: new Map((alt && alt.verbergen || []).map(v => [v.nr + '|' + v.region, v])), sfsGeaendert: false };
     if (aendern) ed.fest = [...new Set(seite.stand.stand.get(alt.id).kanten)];
     $('edTitel').textContent = aendern ? 'Eintrag ändern' : ed.zuordnen ? 'Neu zuordnen' : 'Strecke eintragen';
     $('edBereich').classList.toggle('hide', aendern);
@@ -218,15 +261,20 @@ const Bearbeiten = (() => {
       $('edBis').replaceChildren(...optionen());
       $('edVon').value = String(a);
       $('edBis').value = String(b + 1);
-      $('edAlles').checked = false;
+      // Auf einem Abschnitt mit Nummer will man ersetzen: dann gilt "zwischen" auch für nummerierte
+      $('edAlles').checked = !ohne(ed.kontext[ed.pos] >> 1);
+      if (opt.zwischen) { $('edVon').value = String(opt.zwischen[0]); $('edBis').value = String(opt.zwischen[1]); }
     } else $('edWo').textContent = anzahlText(ed.fest.length) + ' mit Ihrem Eintrag';
-    $('edNr').value = alt ? alt.nr : '';
+    // bei einem nummerierten Abschnitt ist die jetzige Hauptnummer vorausgefüllt
+    const jetzt = !alt && opt.hauptIndex >= 0 ? seite.stand.daten.tour_strecken[opt.hauptIndex] : null;
+    $('edNr').value = alt ? alt.nr : jetzt ? jetzt[1] : '';
     $('edNotiz').value = alt ? alt.notiz || '' : '';
     oeffne('editor');
     // Region: wie beim Eintrag, sonst wie beim Nachbarabschnitt
     ed.betroffen = betroffen();
     const nachbar = nachbarNummern(ed.kontext, ed.betroffen)[0];
-    region.value = alt ? alt.region : nachbar ? nachbar.region : seite.basis.regionen[0];
+    region.value = alt ? alt.region : jetzt ? jetzt[0].split('/')[0] : nachbar ? nachbar.region : seite.basis.regionen[0];
+    $('edSfs').checked = istSfs(ed.betroffen);
     warnung();
     vorschauZeigen(true);
   }
@@ -235,7 +283,9 @@ const Bearbeiten = (() => {
     if (!ed) return;
     const nr = nummerLesen();
     if (!nr) { $('edFehler').textContent = 'Bitte eine Nummer wie 448, 196b oder 50A/B eingeben.'; return; }
-    const jetztZeit = new Date().toISOString(), felder = { nr, region: $('edRegion').value, notiz: $('edNotiz').value.trim(), geaendert: jetztZeit };
+    const jetztZeit = new Date().toISOString(), felder = { nr, region: $('edRegion').value, notiz: $('edNotiz').value.trim(), geaendert: jetztZeit,
+      verbergen: [...ed.verbergen.values()] };
+    if (ed.sfsGeaendert) felder.sfs = $('edSfs').checked;
     let neu;
     if (ed.fest) {      // nur Nummer, Region und Notiz ändern: die Abschnitte bleiben
       neu = Object.assign({}, seite.korr, { eintraege: seite.korr.eintraege.map(e => (e.id === ed.eintrag.id ? Object.assign({}, e, felder) : e)) });
@@ -265,9 +315,10 @@ const Bearbeiten = (() => {
   $('edLoeschen').onclick = async () => { if (ed && ed.eintrag && await loeschen(ed.eintrag.id)) zurueck(); };
   document.querySelectorAll('input[name="edart"]').forEach(r => { r.onchange = () => vorschauZeigen(true); });
   ['edAbschnitt', 'edVon', 'edBis', 'edAlles'].forEach(id => { $(id).onchange = () => vorschauZeigen(true); });
-  $('edNr').addEventListener('input', warnung);
+  $('edNr').addEventListener('input', () => { warnung(); if (ed) auchZeichnen(); });
+  $('edSfs').onchange = () => { if (ed) ed.sfsGeaendert = true; };
   $('edNr').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('edNr').blur(); } });
-  $('edRegion').onchange = warnung;
+  $('edRegion').onchange = () => { warnung(); if (ed) auchZeichnen(); };
 
   // ---------- Wege zum Handeintrag ----------
   // aus der Abschnittsliste der Tour
@@ -276,14 +327,16 @@ const Bearbeiten = (() => {
     const positionen = r.kanten.map(d => seite.kanten.indexOf(d)).filter(j => j >= 0);
     const manuell = r.art === 'manuell' && seite.stand.manuell.get(r.kanten[0] >> 1);
     if (manuell) { editor({ eintrag: manuell, kontext: seite.kanten }); return; }
+    if (r.nr >= 0 && r.art !== 'vorschlag') {      // nummerierte Zeile: Vorgabe "zwischen" ihren Enden
+      editor({ kontext: seite.kanten, pos: positionen[0], auswahl: positionen, art: 'zwischen', zwischen: [positionen[0], positionen[positionen.length - 1] + 1], hauptIndex: r.nr });
+      return;
+    }
     editor({ kontext: seite.kanten, pos: positionen[0], auswahl: positionen, art: 'luecke' });
   }
   // Kante, die ein Tipp meint (auf der Tour oder im Netz), wenn man dort etwas eintragen kann
   function tippZiel(t) {
     if (t.kante !== null && t.kante !== undefined && t.zeile >= 0) {
-      const r = seite.zeilen[t.zeile];
-      if (r && (r.nr < 0 || r.art !== '')) return { aufTour: true, d: t.kante, zi: t.zeile };
-      return null;
+      return seite.zeilen[t.zeile] ? { aufTour: true, d: t.kante, zi: t.zeile } : null;
     }
     return t.netz !== null && t.netz !== undefined ? { aufTour: false, d: 2 * t.netz } : null;
   }
@@ -297,7 +350,8 @@ const Bearbeiten = (() => {
       if (manuell) editor({ eintrag: manuell, kontext: seite.kanten });
       else {
         const pos = seite.kanten.indexOf(z.d);
-        editor({ kontext: seite.kanten, pos, auswahl: [pos], art: 'abschnitt' });
+        const r = seite.zeilen[z.zi];
+        editor({ kontext: seite.kanten, pos, auswahl: [pos], art: 'abschnitt', hauptIndex: r.art === 'vorschlag' ? -1 : r.nr });
       }
       return true;
     }
@@ -404,5 +458,5 @@ const Bearbeiten = (() => {
     karte.setzeLuecken(lueckenAn);
   }
 
-  return { ausZeile, ausKarte, passt, vorschlag, nachDaten, neuAnwenden, lueckenSchalten, ansicht: () => jetzt, offen: () => ed };
+  return { oeffne, zurueck, frage, ausZeile, ausKarte, passt, vorschlag, nachDaten, neuAnwenden, lueckenSchalten, ansicht: () => jetzt, offen: () => ed };
 })();

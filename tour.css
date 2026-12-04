@@ -65,6 +65,13 @@
 .tpluecken button{min-height:44px;height:44px;padding:0 12px;font-weight:800}
 .tpluecken button[aria-pressed="true"]{background:#d0021b;border-color:#d0021b;color:#fff}
 .tpknoepfe .breit{grid-column:1 / -1}
+.edzeile{display:flex;gap:6px;align-items:center;margin-bottom:4px}
+.edzeile .edwahl{flex:1;min-width:0}
+.edzeile button{flex:0 0 auto;min-height:44px}
+.tourlist li .tpzeile{display:flex;gap:5px;align-items:stretch}
+.tourlist li .tpzeile .tpabschnitt{flex:1;min-width:0}
+.tpaendern{flex:0 0 48px;padding:0;font-size:20px}
+#edAuch{margin:6px 0}
 .tpknoepfe.zwei{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:10px}
 .tpkopf{display:flex;align-items:center;gap:8px;margin:0 0 6px}
 .tpkopf h2{margin:0;font-size:1.2em;min-width:0}

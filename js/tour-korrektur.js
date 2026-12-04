@@ -92,8 +92,13 @@ const TourKorrektur = (() => {
     manuell.forEach((e, i) => {      // Handeintrag geht vor der automatischen Nummer
       const k = basis.tour_kanten[i].slice();
       const idx = streckeIndex(strecken, e.nr, e.region);
-      k[6] = (k[6] || []).filter(x => x !== idx);
+      if (e.verbergen) {
+        // Alle anderen Nummern des Abschnitts bleiben als "auch", außer den ausdrücklich ausgeblendeten
+        const weg = new Set(e.verbergen.map(v => strecken.findIndex(s => s[1] === v.nr && s[0].split('/').includes(v.region))));
+        k[6] = [...new Set(k[3].concat(k[6] || []))].filter(x => x !== idx && !weg.has(x));
+      } else k[6] = (k[6] || []).filter(x => x !== idx);
       k[3] = [idx];
+      if (e.sfs === true || e.sfs === false) k[9] = e.sfs ? 1 : 0;
       kanten[i] = k;
     });
     const daten = Object.assign({}, basis, { tour_strecken: strecken, tour_kanten: kanten });
@@ -239,5 +244,5 @@ const TourKorrektur = (() => {
     return { von: e.abschnitte[0] ? e.abschnitte[0].a.name : '', nach: e.abschnitte[0] ? e.abschnitte[e.abschnitte.length - 1].b.name : '', km };
   }
 
-  return { leer, istKorrekturen, anwenden, vorschlaege, mitVorschlaegen, luecken, hatHauptbahnAngabe, wegStationen, bereich, aufnehmen, abschnitt, neueId, enden, finder };
+  return { stelle, leer, istKorrekturen, anwenden, vorschlaege, mitVorschlaegen, luecken, hatHauptbahnAngabe, wegStationen, bereich, aufnehmen, abschnitt, neueId, enden, finder };
 })();

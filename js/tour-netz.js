@@ -4,6 +4,7 @@
 
 const TOUR_KNICK = 100;          // größere Richtungsänderung an einer Betriebsstelle = Richtungswechsel
 const TOUR_STRAFE = 5;           // km: Richtungswechsel nur in Bahnhöfen und nur, wenn es sonst keinen sinnvollen Weg gibt
+const TOUR_SFS_FAKTOR = 4;       // "Schnellfahrstrecken meiden": ein km Schnellfahrstrecke zählt bei der Wegsuche wie so viele km
 const TOUR_AUCH_KM = 2;          // eine nebenher laufende Nummer wird ab dieser Länge genannt (kürzer: nur Bahnhofsbereich)
 const TOUR_AUCH_LUECKE = 0.5;    // km: kürzere Lücken unterbrechen ein solches Stück nicht
 
@@ -57,7 +58,7 @@ const TourNetz = (() => {
       if (start === ziel) continue;
       const kosten = new Map(), woher = new Map(), q = haufen();
       const setze = (d, w, p) => { if (!(kosten.get(d) <= w)) { kosten.set(d, w); woher.set(d, p); q.push(w, d); } };
-      const laenge = d => g.daten.tour_kanten[d >> 1][2] * ((strafe && strafe.get(d >> 1)) || 1);
+      const laenge = d => { const k = g.daten.tour_kanten[d >> 1]; return k[2] * ((strafe && strafe.get(d >> 1)) || 1) * (g.meiden && k[9] === 1 ? TOUR_SFS_FAKTOR : 1); };
       const wende = (v, richt, d) => (winkel(richt, ab(g, d)) > TOUR_KNICK || (d ^ 1) === -1);
       for (const d of g.aus[start]) {
         let extra = 0;

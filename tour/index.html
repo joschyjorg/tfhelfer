@@ -56,10 +56,15 @@
         </div>
         <ol id="tpunkte" class="tppunkte" aria-label="Punkte der Tour"></ol>
         <p id="tanleitung" class="mut">Betriebsstelle auf der Karte antippen oder oben suchen.</p>
+        <label class="edwahl"><input type="checkbox" id="tsfs" checked> Schnellfahrstrecken meiden</label>
+        <p id="tsfsHinweis" class="mut hide">Dafür bitte die neue tour.json laden.</p>
         <div class="tpknoepfe">
           <button type="button" id="tumkehren">⇄ Umkehren</button>
           <button type="button" id="tkopieren">Kopieren</button>
           <button type="button" id="tleeren">Zurücksetzen</button>
+          <button type="button" id="tspeichern">Tour speichern</button>
+          <button type="button" id="trueck">Rückfahrt</button>
+          <button type="button" id="ttouren">Meine Touren (0)</button>
           <button type="button" id="tkorrekturen" class="breit">Korrekturen (0)</button>
         </div>
         <div id="tfehler" class="errtxt" role="alert"></div>
@@ -80,7 +85,7 @@
             <div id="edZwischen" class="hide">
               <label>von <select id="edVon"></select></label>
               <label>bis <select id="edBis"></select></label>
-              <label class="edwahl"><input type="checkbox" id="edAlles"> auch Abschnitte mit Nummer überschreiben</label>
+              <label class="edwahl"><input type="checkbox" id="edAlles"> auch Abschnitte mit anderer Nummer überschreiben</label>
             </div>
           </fieldset>
         </div>
@@ -90,7 +95,13 @@
           <label>Strecke <input id="edNr" type="text" autocomplete="off" maxlength="14" placeholder="z. B. 448"></label>
           <label>Region <select id="edRegion"></select></label>
         </div>
+        <fieldset id="edAuch" class="hide">
+          <legend>Weitere Nummern auf diesen Abschnitten</legend>
+          <p class="mut">Haken = bleibt als „auch“ sichtbar. Ohne Haken wird die Nummer hier ausgeblendet.</p>
+          <div id="edAuchListe"></div>
+        </fieldset>
         <label class="ednotiz">Notiz (freiwillig) <input id="edNotiz" type="text" autocomplete="off" maxlength="200"></label>
+        <label class="edwahl"><input type="checkbox" id="edSfs"> Das ist eine Schnellfahrstrecke</label>
         <p id="edWarnung" class="edwarnung hide" role="status"></p>
         <p id="edFehler" class="errtxt" role="alert"></p>
         <div class="tpknoepfe zwei">
@@ -108,6 +119,24 @@
         <p id="lkHauptHinweis" class="mut hide">Für „Hauptstrecken“ bitte die neue tour.json laden.</p>
         <p id="lkSumme" class="toursum" role="status"></p>
         <ol id="lkListe" class="tourlist"></ol>
+      </section>
+
+      <!-- Tour speichern oder umbenennen -->
+      <section id="ttourForm" class="hide" aria-labelledby="tfTitel">
+        <div class="tpkopf"><button type="button" class="tpzurueck">‹ Zurück</button><h2 id="tfTitel">Tour speichern</h2></div>
+        <p id="tfWeg" class="edwo"></p>
+        <label class="ednotiz">Name <input id="tfName" type="text" autocomplete="off" maxlength="80"></label>
+        <label class="ednotiz">Notiz (freiwillig) <input id="tfNotiz" type="text" autocomplete="off" maxlength="300"></label>
+        <p id="tfFehler" class="errtxt" role="alert"></p>
+        <div class="btnrow"><button type="button" id="tfSpeichern" class="primary">Speichern</button></div>
+      </section>
+
+      <!-- Meine Touren -->
+      <section id="ttourenAnsicht" class="hide" aria-labelledby="toTitel">
+        <div class="tpkopf"><button type="button" class="tpzurueck">‹ Zurück</button><h2 id="toTitel">Meine Touren</h2></div>
+        <p class="mut">Eine Tour wird beim Öffnen neu berechnet. Touren sind Teil der Sicherung.</p>
+        <p id="toMeldung" class="errtxt" role="alert"></p>
+        <ol id="toListe" class="tourlist"></ol>
       </section>
 
       <!-- Meine Handeinträge -->
@@ -135,5 +164,6 @@
 <script src="../js/tour-karte.js"></script>
 <script src="../js/tour-seite.js"></script>
 <script src="../js/tour-bearbeiten.js"></script>
+<script src="../js/tour-touren.js"></script>
 </body>
 </html>
