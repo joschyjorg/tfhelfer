@@ -92,7 +92,26 @@ const TourNetz = (() => {
   // Weg in Zeilen "Strecke N: A → B" zerlegen. Trägt ein Abschnitt mehrere Nummern, gilt die, die am längsten weiterläuft
   // (bei Gleichstand die bisherige, dann die längere Strecke). Ohne Nummer: nr < 0, nichts wird erfunden:
   // OHNE = in einer geladenen Region, OHNE_REGION = für diese Gegend ist kein Verzeichnis geladen.
+  // Hin- und Rückfahrt sollen dieselben Zeilen ergeben (nur gespiegelt). Deshalb wird immer in derselben Richtung
+  // zerlegt (vom südlicheren Ende aus) und das Ergebnis bei Bedarf umgedreht.
   function zeilen(g, kanten) {
+    if (kanten.length) {
+      const lage = i => g.daten.tour_stationen[i];
+      const a = lage(von(g, kanten[0])), b = lage(nach(g, kanten[kanten.length - 1]));
+      if (a && b && (a[2] > b[2] || (a[2] === b[2] && a[3] > b[3]))) {
+        const zurueck = kanten.slice().reverse().map(d => d ^ 1);
+        return zerlegen(g, zurueck).reverse().map(r => {
+          const k = r.kanten.slice().reverse().map(d => d ^ 1);
+          const z = Object.assign({}, r, { von: r.nach, nach: r.von, kanten: k });
+          z.auch = nebenher(g, z);
+          return z;
+        });
+      }
+    }
+    return zerlegen(g, kanten);
+  }
+
+  function zerlegen(g, kanten) {
     const nummern = d => g.daten.tour_kanten[d >> 1][3];
     const ohneArt = d => (g.daten.tour_kanten[d >> 1][7] === 0 ? OHNE_REGION : OHNE);
     const gesamt = i => g.daten.tour_strecken[i][2];
