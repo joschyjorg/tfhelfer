@@ -13,7 +13,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ohne Speicher weiterarbeiten */ } }
 };
 const state = {
-  passed: 0, net: null, personal: {}, route: null, sel: null, pos: null, proj: null, heading: 0, lastS: 0,
+  passed: 0, net: null, personal: {}, roh: {}, korr: null, korrOffen: new Set(), route: null, sel: null, pos: null, proj: null, heading: 0, lastS: 0,
   source: 'none',        // aktive Positionsquelle: 'none' | 'gps' | 'sim' (nie mehr als eine)
   fix: null,             // letzter Wert der Quelle { lat, lon, acc, speed, heading, at }
   hasLock: false,        // gibt es schon eine auf die Strecke bezogene Position?
@@ -334,80 +334,48 @@ function verweisTexte(p) {
   if (mehr.length) out.push('Weitere Angaben in Strecke ' + mehr.join(', ') + ': noch nicht geladen');
   return out;
 }
+// Angezeigt werden die Daten mit den eigenen Korrekturen darüber; state.roh bleibt wie geladen
+function datenNeuAufbauen() {
+  const r = DatenKorrektur.anwenden(state.roh, state.korr);
+  state.personal = r.personal;
+  state.korrOffen = r.offen;
+}
+
 // ---------- Zs 2 ----------
-// Angezeigt wird nur, was für genau diese Betriebsstelle gespeichert ist:
-//  - zeilen: eindeutig gelesene Einträge (Feld zs2)
-//  - tabellen: Zs-2-Tabellen aus dem Streckenbuch, die der Import nicht (vollständig) lesen konnte: wortgetreu
-// Ist beides leer, steht "keine Angabe". Nichts wird ergänzt oder von Nachbarn übernommen.
-const ZS2_TABELLE = /Buchstaben am Signal Zs\s?2/i;
-const ZS2_KOPF = /^(Standort\b|Buchstabe\b|[\d ]+$|•$)/;
-// Steht jede Zeile der Tabelle schon in den gelesenen Einträgen? (im Zweifel: nein, dann wird die Tabelle gezeigt)
-function zsGelesen(zeile, rows) {
-  const glatt = t => String(t || '').replace(/\s+/g, ' ').trim();
-  const z = glatt(zeile);
-  const paare = [...z.matchAll(/([A-Z])\s*=\s*/g)];
-  if (paare.length) return paare.every((m, i) => {
-    const r = glatt(z.slice(m.index + m[0].length, i + 1 < paare.length ? paare[i + 1].index : z.length));
-    return rows.some(x => x.buchstabe === m[1] && glatt(x.richtung) === r);
-  });
-  return rows.some(x => {
-    const ende = glatt(x.buchstabe + ' ' + x.richtung);
-    if (z === ende) return true;
-    return z.endsWith(' ' + ende) && glatt(x.standort).includes(z.slice(0, -ende.length).trim());
-  });
+// Gezeigt werden nur Buchstabe und Richtung. Gelesen werden sie in js/zs2.js, eigene Korrekturen liegen darüber
+// (js/daten-korrektur.js). Nichts wird ergänzt oder von Nachbarn übernommen.
+// Bekannte Orte für die Fahrtrichtung: das eigene Netz und, falls auf dem Gerät, die Betriebsstellen aus "Tour planen"
+let tourOrte = [];
+let orteCache = { netz: null, tour: null, liste: [] };
+function bekannteOrte() {
+  if (orteCache.netz !== state.net || orteCache.tour !== tourOrte) {
+    orteCache = { netz: state.net, tour: tourOrte, liste: ((state.net && state.net.stations) || []).concat(tourOrte) };
+  }
+  return orteCache.liste;
 }
-function zsDaten(ril) {
-  const p = state.personal.stations && state.personal.stations[ril];
-  const zeilen = ((p && p.zs2) || []).filter(z => z.buchstabe || z.richtung);
-  const tabellen = [];
-  let imBuch = 0;
-  ((p && p.angaben) || []).filter(a => ZS2_TABELLE.test(a.titel || '')).forEach(a => {
-    imBuch++;
-    const lines = String(a.text || '').split('\n').concat((a.tabelle || []).map(r => r.text || ''))
-      .map(l => l.replace(/[ --]/g, ' ').trim()).filter(l => l && !ZS2_KOPF.test(l));
-    if (!lines.length || lines.every(l => zsGelesen(l, zeilen))) return;
-    const teil = (/^\[([^\]]+)\]/.exec(a.titel) || [])[1];
-    tabellen.push({ quelle: [a.strecke ? 'Strecke ' + a.strecke : '', teil || ''].filter(Boolean).join(', '), text: lines.join(' · ') });
-  });
-  return { zeilen, tabellen, imBuch };
-}
-// Fahrtrichtung: Nur wenn die Ziele reine Ortsnamen sind und ein Teil davon eindeutig voraus auf der Route liegt,
-// werden nur diese gezeigt. Sonst (auch bei "Schnellfahrstrecke", "Gleis", Klammerzusätzen) alle.
-function zsRichtung(rows, voraus, zurueck) {
-  const klein = t => String(t || '').trim().toLowerCase();
-  const ort = r => r && !/[()/,]|gleis|strecke|bahn\b|gbf|rbf|sfs/i.test(r);
-  if (!rows.length || !rows.every(z => ort(z.richtung))) return null;
-  const trifft = (r, namen) => namen.some(n => n === r || n.startsWith(r + ' ') || n.startsWith(r + '-'));
-  const v = voraus.map(klein), h = zurueck.map(klein);
-  const passt = rows.filter(z => trifft(klein(z.richtung), v) && !trifft(klein(z.richtung), h));
-  return passt.length && passt.length < rows.length ? passt : null;
+async function orteLaden() {
+  const d = await Store.loadTour();
+  tourOrte = ((d && d.tour_stationen) || []).map(x => ({ name: x[1], lat: x[2], lon: x[3] }));
+  if (state.route) render();
 }
 // Alles für die Anzeige. idx: Platz der Betriebsstelle in der Route (ohne idx: keine Richtung bekannt)
 function zsInfo(ril, idx) {
-  const d = zsDaten(ril);
-  let rows = d.zeilen, weitere = 0;
-  const sts = state.route && state.route.stations;
-  if (!d.tabellen.length && sts && idx >= 0) {
-    const passt = zsRichtung(rows, sts.slice(idx + 1).map(s => s.name), sts.slice(0, idx).map(s => s.name));
-    if (passt) { weitere = rows.length - passt.length; rows = passt; }
-  }
-  const groups = [];
-  rows.forEach(z => {
-    const standort = String(z.standort || '').replace(/[,;:\s]+$/, '');
-    let g = groups.find(x => x.standort === standort);
-    if (!g) { g = { standort, chips: [] }; groups.push(g); }
-    g.chips.push({ b: z.buchstabe, r: z.richtung });
-  });
-  // Kurzmarke für "Danach" und "Zuletzt"
-  const buchst = [...new Set(rows.map(z => z.buchstabe).filter(Boolean))];
-  const kurz = d.tabellen.length ? 'Zs 2 Tab.' : !rows.length ? 'Zs 2 –'
-    : buchst.length && buchst.length <= 2 ? 'Zs 2 ' + buchst.join(' ') : 'Zs 2 ✓';
-  return { groups, tabellen: d.tabellen, weitere, kurz };
+  const p = state.personal.stations && state.personal.stations[ril];
+  const paare = Zs2.richtung((p && p.zsPaare) || [], state.route, idx, bekannteOrte())
+    .map(x => ({ b: x.b, r: x.r, klasse: x.klasse, hand: !!x._korr }));
+  // Kurzmarke für "Danach" und "Zuletzt": die Buchstaben voraus, sonst alle
+  const vor = paare.filter(x => x.klasse === 'vor');
+  const buchst = [...new Set((vor.length ? vor : paare).map(x => x.b).filter(Boolean))];
+  const kurz = !paare.length ? 'Zs 2 –' : buchst.length <= 2 ? 'Zs 2 ' + buchst.join(' ') : 'Zs 2 ✓';
+  return { ril, paare, unlesbar: (p && p.zsUnlesbar) || 0, kurz };
 }
 // Bei jedem Positionswert gebraucht: nur neu rechnen, wenn sich Betriebsstelle, Route oder Daten ändern
-let zsCache = { daten: null, route: null, map: new Map() };
+let zsCache = { daten: null, route: null, orte: null, map: new Map() };
 function zsFuer(stn, idx) {
-  if (zsCache.daten !== state.personal || zsCache.route !== state.route) zsCache = { daten: state.personal, route: state.route, map: new Map() };
+  const orte = bekannteOrte();
+  if (zsCache.daten !== state.personal || zsCache.route !== state.route || zsCache.orte !== orte) {
+    zsCache = { daten: state.personal, route: state.route, orte, map: new Map() };
+  }
   const key = stn.ril100 + '|' + idx;
   let v = zsCache.map.get(key);
   if (!v) { v = zsInfo(stn.ril100, idx); v.sig = JSON.stringify(v); zsCache.map.set(key, v); }
@@ -459,28 +427,37 @@ function buildMain(nx, zs) {
     nn.append(nb);
   } else nn.textContent = 'Ziel erreicht';
   if (!zs) return;
-  if (!zs.groups.length && !zs.tabellen.length) {
-    det.append(el('div', 'zsleer', 'Zs 2: keine Angabe'));
-    return;
+  const kopf = el('div', 'zskopf');
+  const edit = el('button', 'zsedit', '✎');
+  edit.type = 'button';
+  edit.setAttribute('aria-label', 'Zs 2 ändern');
+  edit.onclick = () => zsFenster(zs.ril);
+  const leer = !zs.paare.length;
+  kopf.append(el('span', leer ? 'zstitel zsleer' : 'zstitel', !leer ? 'Mögliche Zs 2' : zs.unlesbar ? 'Zs 2: Tabelle nicht lesbar (Details)' : 'Zs 2: keine Angabe'), edit);
+  det.append(kopf);
+  if (leer) return;
+  const chip = x => {
+    const sp = el('span', 'zsc');
+    sp.append(el('span', 'chip', x.b), ' ' + x.r);
+    if (x.hand) sp.append(el('span', 'zshand', ' ✎'));
+    return sp;
+  };
+  // voraus groß, nicht bestimmbar normal, die übrigen klein und grau
+  [['vor', 'zsvor'], ['unklar', 'zsrow']].forEach(([klasse, cls]) => {
+    const teil = zs.paare.filter(x => x.klasse === klasse);
+    if (!teil.length) return;
+    const row = el('div', cls);
+    teil.forEach(x => row.append(chip(x)));
+    det.append(row);
+  });
+  const weg = zs.paare.filter(x => x.klasse === 'weiter');
+  if (weg.length) {
+    const row = el('div', 'zsweg');
+    row.append(el('span', '', 'weitere:'));
+    weg.forEach(x => row.append(el('span', 'zsw', x.b + ' ' + x.r + (x.hand ? ' ✎' : ''))));
+    det.append(row);
   }
-  det.append(el('span', 'lab zshead', 'Mögliche Zs 2'));
-  zs.groups.forEach(g => {
-    const zr = el('div', 'zsrow');
-    if (g.standort) zr.append(el('span', 'zsst', g.standort + ':'));
-    g.chips.forEach(ch => {
-      const sp = el('span', 'zsc');
-      if (ch.b) sp.append(el('span', 'chip', ch.b));
-      if (ch.r) sp.append(' ' + ch.r);
-      zr.append(sp);
-    });
-    det.append(zr);
-  });
-  if (zs.weitere) det.append(el('div', 'zsmehr', 'Andere Richtung: ' + zs.weitere + ' in Details'));
-  zs.tabellen.forEach(t => {
-    const d = el('div', 'zstab');
-    d.append(el('span', 'zsst', 'Tabelle' + (t.quelle ? ' (' + t.quelle + ')' : '') + ': '), t.text);
-    det.append(d);
-  });
+  if (zs.unlesbar) det.append(el('div', 'zsmehr', 'Zs 2: Tabelle nicht lesbar (Details)'));
 }
 
 // Signatur des aufgebauten Hauptblocks: nur wenn sie sich ändert (andere Betriebsstelle, geänderte Daten), wird neu gebaut
@@ -641,7 +618,9 @@ async function init() {
   applyBg(store.get('tf.bg') || 'an');
   // Hintergrundkarte: optional, die App läuft auch ohne sie
   loadJson('hintergrund.json', false).then(d => { if (d && d.format_version === 1) map.setBackground(d); });
-  state.personal = (await Store.loadPersonal()) || {};   // ohne persönliche Daten läuft die App trotzdem
+  state.roh = (await Store.loadPersonal()) || {};   // ohne persönliche Daten läuft die App trotzdem
+  state.korr = (await Store.loadDatenKorr()) || DatenKorrektur.leer();
+  datenNeuAufbauen();
   try {
     state.net = await loadJson(DATA.network, true);
   } catch (e) {
@@ -675,6 +654,7 @@ async function init() {
   updateGpsUi();
   if (typeof datenInit === 'function') datenInit();
   gpsAutostart();
+  orteLaden();
   if (store.get('tf.map') === 'offen' && isPortrait()) openMap();
 }
 window.tf = { state, sim, gps, map, clock, onFix, setSource, applyRoute, fmtDist, updateQuality }; // zum Testen in der Konsole

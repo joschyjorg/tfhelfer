@@ -125,6 +125,23 @@
   <div id="detailBody" class="dbody"></div>
 </dialog>
 
+<dialog id="zsDlg" class="bigdlg" aria-labelledby="zsTitle">
+  <div class="dhd"><h2 id="zsTitle">Zs 2</h2><button id="zsClose" type="button" class="closex" aria-label="Schließen">✕</button></div>
+  <div id="zsBody" class="dbody"></div>
+</dialog>
+
+<dialog id="korrDlg" class="bigdlg" aria-labelledby="korrTitle">
+  <div class="dhd"><h2 id="korrTitle">Korrekturen</h2><button id="korrClose" type="button" class="closex" aria-label="Schließen">✕</button></div>
+  <div id="korrBody" class="dbody"></div>
+  <div class="dfuss"><button type="button" id="korrReset">Alle zurücksetzen</button></div>
+</dialog>
+
+<dialog id="editDlg" class="bigdlg" aria-labelledby="editTitle">
+  <div class="dhd"><h2 id="editTitle">Ändern</h2><button id="editClose" type="button" class="closex" aria-label="Schließen">✕</button></div>
+  <div id="editBody" class="dbody"></div>
+  <div class="dfuss"><span id="editMsg" role="alert"></span><button type="button" id="editCancel">Abbrechen</button><button type="button" id="editSave" class="primary">Speichern</button></div>
+</dialog>
+
 <dialog id="menuDlg" aria-label="Menü">
   <div class="menu">
     <button type="button" id="bsBtn">Betriebsstellen</button>
@@ -139,6 +156,7 @@
     </div>
     <button type="button" id="menuGps">GPS einschalten</button>
     <label class="fld check"><span>Testmodus (Simulation, nur für den PC)</span><input type="checkbox" id="testMode"></label>
+    <button type="button" id="korrBtn">Korrekturen</button>
     <button type="button" id="menuDaten">Sichern / Laden</button>
     <button type="button" id="infoBtn">Info</button>
     <button type="button" id="menuClose" class="primary">Schließen</button>
@@ -211,9 +229,12 @@
 <script src="js/sim.js"></script>
 <script src="js/gps.js"></script>
 <script src="js/storage.js"></script>
+<script src="js/zs2.js"></script>
+<script src="js/daten-korrektur.js"></script>
 <script src="js/suche.js"></script>
 <script src="js/app.js"></script>
 <script src="js/details.js"></script>
+<script src="js/daten-bearbeiten.js"></script>
 <script src="js/auswahl.js"></script>
 <script src="js/daten.js"></script>
 <script src="js/update.js"></script>

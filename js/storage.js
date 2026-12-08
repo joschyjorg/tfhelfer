@@ -63,6 +63,11 @@ const Store = (function () {
     // --- Handeinträge zu "Tour planen": getrennt von tour.json, damit ein neues tour.json sie nicht löscht
     async loadKorrekturen() { await ready; const r = await get('tour-korrekturen'); return r && Array.isArray(r.eintraege) ? r : null; },
     async saveKorrekturen(data) { await ready; return set('tour-korrekturen', data); },
+    // --- eigene Korrekturen zu den Daten aus dem Streckenbuch: getrennt von personal.json
+    async loadDatenKorr() { await ready; const r = await get('daten-korrekturen'); return r && Array.isArray(r.eintraege) ? r : null; },
+    async saveDatenKorr(data) { await ready; return set('daten-korrekturen', data); },
+    async loadDatenKorrVorLaden() { await ready; return get('daten-korrekturen-vor-laden'); },
+    async saveDatenKorrVorLaden(data) { await ready; return set('daten-korrekturen-vor-laden', data); },
     // --- gespeicherte Touren
     async loadTouren() { await ready; const r = await get('tour-touren'); return r && Array.isArray(r.touren) ? r : null; },
     async saveTouren(data) { await ready; return set('tour-touren', data); },
@@ -88,7 +93,8 @@ const Store = (function () {
 //   tour:       { ... Inhalt von tour.json ... }   (nur wenn vorhanden),
 //   tourKorrekturen: { format: "tf-helfer-korrekturen", format_version: 1, eintraege: [...] }   (nur wenn vorhanden) }
 //   tourTouren: { format: "tf-helfer-touren", format_version: 1, touren: [...] }   (nur wenn vorhanden)
-function buildSicherung(personal, merkpunkte, tour, korrekturen, touren) {
+//   datenKorrekturen: { format: "tf-helfer-daten-korrekturen", format_version: 1, eintraege: [...] }   (nur wenn vorhanden)
+function buildSicherung(personal, merkpunkte, tour, korrekturen, touren, datenKorr) {
   const out = {
     format: SICHERUNG_FORMAT,
     format_version: SICHERUNG_VERSION,
@@ -99,6 +105,7 @@ function buildSicherung(personal, merkpunkte, tour, korrekturen, touren) {
   if (tour) out.tour = tour;
   if (korrekturen && korrekturen.eintraege.length) out.tourKorrekturen = korrekturen;
   if (touren && touren.touren.length) out.tourTouren = touren;
+  if (datenKorr && datenKorr.eintraege.length) out.datenKorrekturen = datenKorr;
   return out;
 }
 // Daten für "Tour planen" (Datei tour.json)
@@ -142,7 +149,7 @@ function parseDatei(text) {
     return istTourenDaten(obj) ? { ok: true, nurTouren: true, touren: obj, art: 'Touren', anzahl: obj.touren.length }
       : { ok: false, fehler: 'Die Datei mit Touren ist beschädigt oder aus einer neueren Version.' };
   }
-  let personal, merkpunkte = null, art, tour = null, korrekturen = null, touren = null;
+  let personal, merkpunkte = null, art, tour = null, korrekturen = null, touren = null, datenKorr = null;
   if (obj.format === SICHERUNG_FORMAT) {
     if (typeof obj.format_version !== 'number' || obj.format_version > SICHERUNG_VERSION) {
       return { ok: false, fehler: 'Diese Sicherung stammt aus einer neueren Version der App.' };
@@ -158,6 +165,10 @@ function parseDatei(text) {
       if (!istTourenDaten(obj.tourTouren)) return { ok: false, fehler: 'Die Touren in dieser Sicherung sind beschädigt oder aus einer neueren Version.' };
       touren = obj.tourTouren;
     }
+    if (obj.datenKorrekturen !== undefined) {
+      if (!DatenKorrektur.istDaten(obj.datenKorrekturen)) return { ok: false, fehler: 'Die Korrekturen zu den Betriebsstellen in dieser Sicherung sind beschädigt oder aus einer neueren Version.' };
+      datenKorr = obj.datenKorrekturen;
+    }
     art = 'Sicherung';
   } else if (obj.stations) {
     personal = obj;
@@ -171,5 +182,5 @@ function parseDatei(text) {
   for (const [k, v] of Object.entries(personal.stations)) {
     if (!v || typeof v !== 'object') return { ok: false, fehler: 'Eintrag „' + k + '“ ist ungültig.' };
   }
-  return { ok: true, personal, merkpunkte, tour, korrekturen, touren, art, anzahl: Object.keys(personal.stations).length };
+  return { ok: true, personal, merkpunkte, tour, korrekturen, touren, datenKorr, art, anzahl: Object.keys(personal.stations).length };
 }

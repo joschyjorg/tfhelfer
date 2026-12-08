@@ -127,12 +127,15 @@ function angabeBlock(a) {
   return b;
 }
 
-function openDetails(ril) {
+function openDetails(ril, behalten) {
   const { net, p } = stationData(ril);
   if (!net) return;
+  detailRil = ril;
   const name = personalName(net, p);
   $('detailTitle').textContent = name;
   const body = $('detailBody');
+  const rollen = behalten ? body.scrollTop : 0;
+  const offen = behalten ? [...body.querySelectorAll('details[open] > summary')].map(s => s.textContent.replace(/ \(\d+\)$/, '')) : [];
   body.replaceChildren();
 
   // Kopf
@@ -140,69 +143,89 @@ function openDetails(ril) {
   head.append(infoRow('Ril 100', rilText(ril) || 'noch unbekannt'));
   if (net.ungefaehr) head.append(infoRow('Lage', 'Position ungefähr'));
   const typ = stationTyp(net, p);
-  if (typ) head.append(infoRow('Typ', typ));
-  const strecke = ((p && p.strecke) || []).filter(x => x.nummer)
-    .map(x => x.nummer + (x.regionen && x.regionen.length ? ' (BZ ' + x.regionen.join(', BZ ') + ')' : ''));
-  if (strecke.length) head.append(infoRow('Strecke', strecke.join(', ')));
+  const typSatz = p && p.typ && p.typ.value ? p.typ : null;
+  const typZeile = infoRow('Typ', typ || '—');
+  typZeile.append(typSatz ? eintragKnoepfe(ril, 'typ', typSatz) : plusKnopf(ril, 'typ'));
+  head.append(typZeile);
   const phones = ((p && p.phones) || []).filter(x => x.kurzwahl || x.langwahl || x.nummer);
   const main = phones.find(x => x.haupt);
   if (main && main.bezeichnung) head.append(infoRow('Zuständig', main.bezeichnung));
   body.append(head);
   // Verweise "Siehe Strecke N": Daten dieser Betriebsstelle stehen in einer anderen Strecke, die noch nicht geladen ist
   verweisTexte(p).forEach(t => body.append(el('p', 'verweis', t)));
+  const offenHier = state.korr.eintraege.filter(e => e.ril === ril && state.korrOffen.has(e.id)).length;
+  if (offenHier) body.append(el('p', 'verweis', offenHier + ' Korrektur(en) nicht mehr zuordenbar: Menü ☰ → Korrekturen.'));
 
-  const zs =((p && p.zs2) || []).filter(z => z.buchstabe || z.richtung);
   const angaben = (p && p.angaben) || [];
+  const istZsTabelle = a => Zs2.TITEL.test(a.titel || '');
   let any = false;
 
+  // Zs 2: nur Buchstabe und Richtung; der Text aus dem Buch steht zugeklappt darunter
+  const zsAb = section('Mögliche Zs 2');
+  const paare = (p && p.zsPaare) || [];
+  if (paare.length) { any = true; paare.forEach(x => zsAb.append(zsZeile(ril, x))); }
+  else zsAb.append(el('div', 'dval', p && p.zsUnlesbar ? 'Zs 2: Tabelle nicht lesbar (siehe Quelltext)' : 'Zs 2: keine Angabe'));
+  if (paare.length && p.zsUnlesbar) zsAb.append(el('div', 'dval', 'Eine Tabelle ist nicht lesbar (siehe Quelltext)'));
+  ((p && p.zsNotizen) || []).forEach(n => zsAb.append(el('div', 'zsnotiz', n)));
+  zsAb.append(plusKnopf(ril, 'zs2', 'Zs 2'));
+  const quellen = (p && p.zsQuellen) || [];
+  const rohZeilen = (p && p.zs2) || [];
+  if (quellen.length || rohZeilen.length) {
+    any = true;
+    const q = el('details', 'quelle');
+    q.append(el('summary', '', 'Quelltext (Streckenbuch)'));
+    quellen.forEach(a => { const b = angabeBlock(a); b.append(eintragKnoepfe(ril, 'angabe', a)); q.append(b); });
+    if (!quellen.length) {
+      rohZeilen.forEach(z => q.append(el('div', 'atext', [z.standort, z.buchstabe, z.richtung].filter(Boolean).join(' ') + (herkunftText(z) ? ' (' + herkunftText(z) + ')' : ''))));
+    }
+    zsAb.append(q);
+  }
+  body.append(zsAb);
+
   // Rufnummern
-  if (phones.length) {
-    any = true;
-    const s = section('Rufnummern');
-    phones.forEach(ph => {
-      const d = el('div', 'prow');
-      d.append(el('b', '', (ph.bezeichnung || 'Rufnummer') + (ph.haupt ? ' ★' : '')));
-      [['Kurzwahl', ph.kurzwahl], ['Langwahl', ph.langwahl], ['Nummer', ph.nummer], ['Zuständigkeit', ph.zustaendigkeit]]
-        .forEach(([l, v]) => { if (v) { const r = el('div', 'pline'); r.append(el('span', 'mut', l), el('span', '', v)); d.append(r); } });
-      const hk = herkunftText(ph);
-      if (hk) d.append(el('div', 'herk', hk));
-      s.append(d);
-    });
-    body.append(s);
-  }
+  const tel = section('Rufnummern');
+  if (phones.length) any = true;
+  phones.forEach(ph => {
+    const d = el('div', 'prow');
+    d.append(el('b', '', (ph.bezeichnung || 'Rufnummer') + (ph.haupt ? ' ★' : '')));
+    [['Kurzwahl', ph.kurzwahl], ['Langwahl', ph.langwahl], ['Nummer', ph.nummer], ['Zuständigkeit', ph.zustaendigkeit]]
+      .forEach(([l, v]) => { if (v) { const r = el('div', 'pline'); r.append(el('span', 'mut', l), el('span', '', v)); d.append(r); } });
+    const hk = herkunftText(ph);
+    if (hk) d.append(el('div', 'herk', hk));
+    d.append(eintragKnoepfe(ril, 'phone', ph));
+    tel.append(d);
+  });
+  tel.append(plusKnopf(ril, 'phone'));
+  body.append(tel);
 
-  // Zs 2
-  if (!zs.length) {
-    const s = section('Mögliche Zs 2');
-    const tab = angaben.some(a => ZS2_TABELLE.test(a.titel || ''));
-    s.append(el('div', 'dval', tab ? 'Zs 2: Tabelle unten unter „Sonstiges“' : 'Zs 2: keine Angabe'));
-    body.append(s);
-  } else {
-    any = true;
-    const s = section('Mögliche Zs 2');
-    zs.forEach(z => {
-      const d = el('div', 'dval');
-      if (z.buchstabe) d.append(el('span', 'chip', z.buchstabe));
-      d.append(el('span', '', [z.richtung, z.standort ? '(' + z.standort + ')' : ''].filter(Boolean).join(' ')));
-      const hk = herkunftText(z);
-      if (hk) d.append(el('span', 'herk', hk));
-      s.append(d);
-    });
-    if (zsDaten(ril).tabellen.length) s.append(el('div', 'dval', 'Weitere Zs-2-Tabellen unten unter „Sonstiges“'));
-    body.append(s);
-  }
-
-  // Angaben nach Kategorie (alle, auch die auf der Hauptkarte versteckten)
+  // Angaben nach Kategorie (alle, auch die auf der Hauptkarte versteckten); die Zs-2-Tabellen stehen oben im Quelltext
   for (const [key, label] of KATEGORIEN) {
-    const items = angaben.filter(a => (KATEGORIEN.some(k => k[0] === a.kategorie) ? a.kategorie : 'sonstiges') === key);
+    const items = angaben.filter(a => !istZsTabelle(a) && (KATEGORIEN.some(k => k[0] === a.kategorie) ? a.kategorie : 'sonstiges') === key);
     if (!items.length) continue;
     any = true;
     const s = section(label);
-    items.forEach(a => s.append(angabeBlock(a)));
+    items.forEach(a => { const b = angabeBlock(a); b.append(eintragKnoepfe(ril, 'angabe', a)); s.append(b); });
     body.append(s);
   }
-
   if (!any) body.append(el('p', 'mut keine', 'Keine Angaben'));
+  body.append(plusKnopf(ril, 'angabe', 'Angabe'));
+
+  // Strecke und Verweise
+  const str = section('Strecke');
+  ((p && p.strecke) || []).filter(x => x.nummer).forEach(x => {
+    const r = el('div', 'dval');
+    r.append(el('span', 'etext', x.nummer + (x.regionen && x.regionen.length ? ' (BZ ' + x.regionen.join(', BZ ') + ')' : '')), eintragKnoepfe(ril, 'strecke', x));
+    str.append(r);
+  });
+  ((p && p.verweise) || []).forEach(x => {
+    const r = el('div', 'dval');
+    r.append(el('span', 'etext', DatenKorrektur.kurz('verweis', x)), eintragKnoepfe(ril, 'verweis', x));
+    str.append(r);
+  });
+  str.append(plusKnopf(ril, 'strecke'), plusKnopf(ril, 'verweis'));
+  body.append(str);
+  const aus = ausgeblendetBlock(ril);
+  if (aus) body.append(aus);
 
   // Fuß: Hinweis und Importdatum
   const dates = [];
@@ -215,8 +238,9 @@ function openDetails(ril) {
   if (dates.length) foot.append(el('br'), 'Importiert am ' + fmtDate(dates.sort().pop()));
   body.append(foot);
 
+  body.querySelectorAll('details').forEach(d => { if (offen.includes(d.firstChild.textContent.replace(/ \(\d+\)$/, ''))) d.open = true; });
   $('detailDlg').showModal();
-  body.scrollTop = 0;
+  body.scrollTop = rollen;
 }
 
 $('detailClose').onclick = () => $('detailDlg').close();
