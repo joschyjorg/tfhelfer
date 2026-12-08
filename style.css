@@ -167,13 +167,24 @@ dialog h2{margin:0 0 10px;font-size:1.5em}
 .box.past{background:var(--past-bg);border-style:dashed;color:var(--past-tx)}
 .box.past .lab{color:var(--past-tx)}
 .box.past .namelink{color:var(--past-tx)}
-.zsrow,.zsvor,.zsweg{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;font-weight:700;margin:2px 0}
-.zsc{overflow-wrap:anywhere}
-.zsvor{font-size:1.4em;font-weight:800;gap:4px 14px}
-.zsweg{font-size:.8em;color:var(--mut);font-weight:600;gap:0 10px}
+/* Zs-2-Anzeigen: alle gleich; Gruppen (voraus, unklar, hinten) nur durch eine feine Linie getrennt */
+.zsliste{font-size:1.12em}
+.zsgruppe{display:grid;grid-template-columns:minmax(0,1fr);gap:4px 10px;padding:3px 0}
+.zsgruppe + .zsgruppe{border-top:1px solid var(--bd)}
+.zsliste.zweisp .zsgruppe{grid-template-columns:repeat(2,minmax(0,1fr))}
+.zse{min-width:0}
+.zsz1{display:flex;align-items:flex-start;gap:6px;font-weight:700;line-height:1.35}
+.zsz1 .chip{flex:0 0 auto}
+.zsr{min-width:0;overflow-wrap:break-word;hyphens:auto}
+.zsbed{font-size:.75em;font-weight:600;color:var(--mut);line-height:1.25}
+.zsfrage{flex:0 0 auto;position:relative;width:1.7em;height:1.7em;min-width:0;min-height:0;padding:0;border-radius:50%;font-size:.75em;font-weight:800}
+.zsfrage::after{content:'';position:absolute;inset:-10px}
+/* Passt der Block nicht: nur die Anzeigen rollen, Entfernung und Name bleiben oben */
+.box.next{display:flex;flex-direction:column}
+.box.next > *{flex:0 0 auto}
+.box.next > .details{flex:1 1 auto;min-height:3.6em;overflow:auto}
 .zsleer{color:var(--mut)}
 .zsmehr{font-size:.8em;color:var(--mut);font-weight:600}
-.zshand{color:var(--mut)}
 .zskopf{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:2px solid var(--bd);padding-top:2px}
 .zstitel{font-size:.8em;font-weight:600;color:var(--mut)}
 .zstitel.zsleer{font-size:1em}
@@ -265,9 +276,10 @@ dialog h2{margin:0 0 10px;font-size:1.5em}
   .details{position:relative}
   .zskopf:has(> .zstitel:not(.zsleer)){position:absolute;right:0;top:1px}
   .zskopf:has(> .zstitel:not(.zsleer)) > .zstitel{display:none}
-  .zskopf:has(> .zstitel:not(.zsleer)) ~ .zsvor,.zskopf:has(> .zstitel:not(.zsleer)) ~ .zsrow,.zskopf:has(> .zstitel:not(.zsleer)) ~ .zsweg{padding-right:52px}
-  .zsrow,.zsvor,.zsweg{margin:0;gap:0 8px;line-height:1.25}
-  .zsvor{font-size:1.25em}
+  .zskopf:has(> .zstitel:not(.zsleer)) ~ .zsliste{padding-right:52px}
+  .zsliste{font-size:1.05em}
+  .zsgruppe{gap:0 8px;padding:1px 0}
+  .zsz1{line-height:1.25}
   .details{border-top:1px solid var(--bd)}
   .details:empty{display:none}
 }

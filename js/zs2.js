@@ -148,7 +148,8 @@ const Zs2 = (function () {
     const out = [];
     liste.forEach(x => {
       const alt = out.find(y => y.b === x.b && y.r.toLowerCase() === x.r.toLowerCase());
-      if (!alt) { out.push({ b: x.b, r: x.r, notiz: x.notiz || '', bedingt: !!x.bedingt }); return; }
+      if (!alt) { out.push({ b: x.b, r: x.r, notiz: x.notiz || '', bedingt: !!x.bedingt, teils: false }); return; }
+      if (!!bedingung(alt.notiz) !== !!bedingung(x.notiz)) alt.teils = true;   // nur an manchen Signalen mit Bedingung
       if (!x.bedingt) alt.bedingt = false;
       (x.notiz || '').split('; ').filter(n => n && !alt.notiz.split('; ').includes(n)).forEach(n => { alt.notiz = [alt.notiz, n].filter(Boolean).join('; '); });
     });
@@ -177,51 +178,125 @@ const Zs2 = (function () {
   }
 
   // ---------- Fahrtrichtung ----------
-  const VOR_GRAD = 40, WEITER_GRAD = 65, NAH_M = 3000;
+  // Drei Ergebnisse je Anzeige: 'vor' (in Fahrtrichtung), 'unklar' (nicht sicher bestimmbar), 'hinten'.
+  // Regel 1: Der genannte Ort ist eine Betriebsstelle der Route (nur voraus oder nur zurück).
+  //         Ein Bahnhofsteil ("X Bft Y") liegt dort, wo der Bahnhof X auf der Route liegt.
+  // Regel 2: sonst nach der Karte, mit zwei Winkeln: zur Weiterfahrt (aV) und zur Herkunft (aH), je auf etwa 15 km.
+  //   vor:    aV <= 45° und aH >= 90°
+  //   hinten: aH <= 45° und aV >= 90°
+  // Alles andere (kein Ortsname, unbekannt, zu nah, zu weit, seitlich) bleibt 'unklar'.
+  const NAH_M = 3000, WEIT_M = 400000, NAH_GRAD = 45, SEITE_GRAD = 90, SICHT_M = 15000;
   const klein = t => String(t || '').trim().toLowerCase();
-  // Ortsname in der Richtungsangabe; leer, wenn es keinen eindeutigen gibt
-  function ortName(r) {
+  // Wörter, die für sich keinen Ort bezeichnen
+  const KEIN_ORT = /gleis|bahn\b|strecke|kopf\b|gruppe|verbindung|wechsel|^(flughafen|messe|hauptbahnhof|personenbahnhof|güterbahnhof|fernbahn|s-bahn|zba)$/i;
+
+  // Mögliche Schreibweisen der genannten Orte: eine Liste je Ort ("A oder B" sind zwei Orte)
+  function orteAus(r) {
     let t = String(r || '');
     const ri = /\bRi (.+)$/.exec(t);
     if (ri) t = ri[1];
-    t = t.replace(/\([^)]*\)/g, ' ').replace(/ über .*$/, ' ').replace(/^(Abzw|Bft) /, '').replace(/,.*$/, '').replace(/\s+/g, ' ').trim();
-    if (!t || / oder |\//.test(t)) return '';
-    return t.replace(/ (Rbf|Pbf|Hbf|Hauptbahnhof)$/, '').trim();
-  }
-  const passt = (name, ort) => name === ort || name.startsWith(ort + ' ') || name.startsWith(ort + '-');
-  function winkel(a, b) { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
-
-  // paare: [{b,r,bedingt}], route: { stations:[{name,lat,lon,s}] }, idx: Platz der Betriebsstelle in der Route,
-  // orte: [{name,lat,lon}] bekannte Betriebsstellen. Ergebnis: je Paar klasse 'vor' | 'unklar' | 'weiter'.
-  // Liegt nichts nachweisbar voraus, bleiben alle 'unklar'.
-  function richtung(paare, route, idx, orte) {
-    const out = paare.map(x => Object.assign({}, x, { klasse: 'unklar' }));
-    const sts = route && route.stations;
-    if (!sts || !(idx >= 0) || !sts[idx]) return out;
-    const hier = sts[idx];
-    const voraus = sts.slice(idx + 1).map(s => klein(s.name)), zurueck = sts.slice(0, idx).map(s => klein(s.name));
-    const ziel = sts.slice(idx + 1).find(s => s.s - hier.s >= 15000) || sts[sts.length - 1];
-    const von = idx < sts.length - 1 ? null : (sts.slice(0, idx).reverse().find(s => hier.s - s.s >= 15000) || sts[0]);
-    const grad = (a, b) => Geo.bearing([a.lat, a.lon], [b.lat, b.lon]);
-    const fahrt = von ? grad(von, hier) : grad(hier, ziel);
-    out.forEach(x => {
-      const ort = klein(ortName(x.r));
-      if (!ort) return;
-      const v = voraus.some(n => passt(n, ort)), h = zurueck.some(n => passt(n, ort));
-      if (v !== h) { x.klasse = v ? 'vor' : 'weiter'; return; }
-      if (v && h) return;
-      let kand = (orte || []).filter(o => { const n = klein(o.name); return n === ort || n === ort + ' hbf' || n === ort + ' hauptbahnhof'; });
-      if (!kand.length) kand = (orte || []).filter(o => { const n = klein(o.name); return passt(n, ort) || n.startsWith(ort + ' (') || n.startsWith(ort + '('); });
-      let best = null, bd = Infinity;
-      kand.forEach(o => { const d = Geo.dist([hier.lat, hier.lon], [o.lat, o.lon]); if (d < bd) { bd = d; best = o; } });
-      if (!best || bd < NAH_M || bd > 400000) return;
-      const w = winkel(grad(hier, best), fahrt);
-      if (w <= VOR_GRAD) x.klasse = 'vor'; else if (w >= WEITER_GRAD) x.klasse = 'weiter';
-    });
-    if (!out.some(x => x.klasse === 'vor')) out.forEach(x => { x.klasse = 'unklar'; });
-    else out.forEach(x => { if (x.bedingt) x.klasse = 'weiter'; });
+    t = t.replace(/\([^)]*\)/g, ' ').replace(/ über .*$/, ' ').replace(/,.*$/, '').replace(/\s+/g, ' ').trim();
+    if (!t) return [];
+    const teile = t.split(/ oder | \/ |\//);
+    const out = [];
+    for (let name of teile) {
+      name = name.replace(/^(Abzw|Bft|Rbf|Bf) /, '').trim();
+      // Bahnhofsteil: "X Hbf Bft Y" heißt in der Karte meist "X-Y"; ohne Treffer wird nicht auf "X" ausgewichen
+      const bft = /^(.+?) Bft (.+)$/.exec(name);
+      if (bft) {
+        const ort = bft[1].replace(/ (Rbf|Pbf|Hbf|Hauptbahnhof|Gbf)$/, '');
+        out.push(Object.assign([ort + '-' + bft[2], ort + ' ' + bft[2]], { teilVon: bft[1] }));
+        continue;
+      }
+      const ohne = name.replace(/ (Rbf|Pbf|Hbf|Hauptbahnhof|Gbf)$/, '').trim();
+      if (!ohne || ohne.length < 3 || KEIN_ORT.test(ohne)) return [];     // ein Teil ist kein Ort: nichts bestimmen
+      out.push(ohne === name ? [name] : [name, ohne]);
+    }
     return out;
   }
+  const genau = (n, o) => n === o || n === o + ' hbf' || n === o + ' hauptbahnhof';
+  const aehnlich = (n, o) => n.startsWith(o + ' ') || n.startsWith(o + '-') || n.startsWith(o + '(');
+  // Namen suchen: zuerst alle Schreibweisen genau, erst dann als Wortanfang
+  function suche(liste, formen, nameVon) {
+    for (const test of [genau, aehnlich]) {
+      for (const f of formen) {
+        const t = liste.filter(x => test(klein(nameVon(x)), klein(f)));
+        if (t.length) return { art: test, treffer: t };
+      }
+    }
+    return null;
+  }
+  function winkel(a, b) { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
+  const grad = (a, b) => Geo.bearing([a.lat, a.lon], [b.lat, b.lon]);
 
-  return { TITEL, parseTabelle, station, zusammenfassen, richtung, ortName };
+  // Richtungen an der Betriebsstelle: Weiterfahrt und Herkunft (am Anfang bzw. Ende jeweils die Gegenrichtung)
+  function achsen(sts, idx) {
+    const hier = sts[idx];
+    const vorn = idx < sts.length - 1 ? (sts.slice(idx + 1).find(s => s.s - hier.s >= SICHT_M) || sts[sts.length - 1]) : null;
+    const hinten = idx > 0 ? (sts.slice(0, idx).reverse().find(s => hier.s - s.s >= SICHT_M) || sts[0]) : null;
+    const v = vorn ? grad(hier, vorn) : null, h = hinten ? grad(hier, hinten) : null;
+    return { v: v !== null ? v : (h + 180) % 360, h: h !== null ? h : (v + 180) % 360 };
+  }
+
+  // Ein Ort: { klasse, regel }
+  function einOrt(formen, sts, idx, orte, achse) {
+    const hier = sts[idx];
+    const andere = sts.map((s, i) => ({ s, i })).filter(x => x.i !== idx);
+    let aufRoute = suche(andere, formen, x => x.s.name);
+    if (!aufRoute && formen.teilVon) {   // Bahnhofsteil: wo liegt der Bahnhof selbst? (nicht, wenn man gerade dort ist)
+      const bf = [formen.teilVon, formen.teilVon.replace(/ (Rbf|Pbf|Hbf|Hauptbahnhof|Gbf)$/, '')];
+      if (!suche([hier], bf, s => s.name)) aufRoute = suche(andere, bf, x => x.s.name);
+    }
+    if (aufRoute) {
+      const v = aufRoute.treffer.some(x => x.i > idx), h = aufRoute.treffer.some(x => x.i < idx);
+      if (v !== h) return { klasse: v ? 'vor' : 'hinten', regel: 'Name auf der Tour: ' + aufRoute.treffer[0].s.name };
+      return { klasse: 'unklar', regel: 'Name kommt auf der Tour vor und zurück vor' };
+    }
+    const karte = suche(orte || [], formen, o => o.name);
+    if (!karte) return { klasse: 'unklar', regel: 'Ort nicht gefunden: ' + formen[0] };
+    let best = null, bd = Infinity;
+    karte.treffer.forEach(o => { const d = Geo.dist([hier.lat, hier.lon], [o.lat, o.lon]); if (d < bd) { bd = d; best = o; } });
+    if (bd < NAH_M || bd > WEIT_M) return { klasse: 'unklar', regel: best.name + ': ' + (bd < NAH_M ? 'zu nah' : 'zu weit') + ' für eine Richtung' };
+    const w = grad(hier, best), aV = winkel(w, achse.v), aH = winkel(w, achse.h);
+    const regel = 'Karte: ' + best.name + ', ' + Math.round(aV) + '° zur Weiterfahrt, ' + Math.round(aH) + '° zur Herkunft';
+    const vor = aV <= NAH_GRAD && aH >= SEITE_GRAD;
+    const zurueck = aH <= NAH_GRAD && aV >= SEITE_GRAD;
+    return { klasse: vor === zurueck ? 'unklar' : vor ? 'vor' : 'hinten', regel };
+  }
+
+  // paare: [{b,r}], route: { stations:[{name,lat,lon,s}] }, idx: Platz der Betriebsstelle in der Route,
+  // orte: [{name,lat,lon}] bekannte Betriebsstellen. Ergebnis: dieselben Paare mit klasse und regel,
+  // geordnet: voraus, unklar, hinten; innerhalb der Gruppe wie im Buch.
+  function richtung(paare, route, idx, orte) {
+    const sts = route && route.stations;
+    const geht = sts && sts.length > 1 && idx >= 0 && sts[idx];
+    const achse = geht ? achsen(sts, idx) : null;
+    const out = paare.map(x => {
+      if (!geht) return Object.assign({}, x, { klasse: 'unklar', regel: 'keine Route' });
+      const orteHier = orteAus(x.r);
+      if (!orteHier.length) return Object.assign({}, x, { klasse: 'unklar', regel: 'kein Ortsname' });
+      const e = orteHier.map(formen => einOrt(formen, sts, idx, orte, achse));
+      const gleich = e.every(y => y.klasse === e[0].klasse);
+      return Object.assign({}, x, { klasse: gleich ? e[0].klasse : 'unklar', regel: (gleich ? '' : 'Orte widersprechen sich: ') + e.map(y => y.regel).join(' | ') });
+    });
+    const rang = { vor: 0, unklar: 1, hinten: 2 };
+    return out.sort((a, b) => rang[a.klasse] - rang[b.klasse]);   // stabil: Reihenfolge des Buches bleibt je Gruppe
+  }
+
+  // Bedingung aus der Bemerkung für die Hauptanzeige: nur der Satzteil "nur bei …" / "bei …", ohne Signale und Strecken.
+  // "teilweise", wenn sie nur an manchen Signalen gilt.
+  function bedingung(notiz, teils) {
+    const out = [];
+    String(notiz || '').split('; ').forEach(n => {
+      const m = /\b((?:nur )?bei \S.*|nur \S.*)$/.exec(n);
+      if (!m || /sig\b|sig |\bkm\b|Str(ecke|\.)/i.test(m[1]) || out.includes(m[1])) return;
+      if (/sig\b|sig /i.test(n.slice(0, m.index))) teils = true;   // die Bedingung nennt ein bestimmtes Signal
+      out.push(m[1]);
+    });
+    // "bei X" und "nur bei X" nicht doppelt
+    const text = out.filter(x => !out.some(y => y !== x && y.endsWith(x))).join('; ');
+    return text && teils ? 'teilweise ' + text : text;
+  }
+
+  return { TITEL, parseTabelle, station, zusammenfassen, richtung, orteAus, bedingung };
 })();

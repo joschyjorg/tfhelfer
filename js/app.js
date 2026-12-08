@@ -362,7 +362,7 @@ async function orteLaden() {
 function zsInfo(ril, idx) {
   const p = state.personal.stations && state.personal.stations[ril];
   const paare = Zs2.richtung((p && p.zsPaare) || [], state.route, idx, bekannteOrte())
-    .map(x => ({ b: x.b, r: x.r, klasse: x.klasse, hand: !!x._korr }));
+    .map(x => ({ b: x.b, r: x.r, klasse: x.klasse, bedingung: Zs2.bedingung(x.notiz, x.teils), hand: !!x._korr }));
   // Kurzmarke für "Danach" und "Zuletzt": die Buchstaben voraus, sonst alle
   const vor = paare.filter(x => x.klasse === 'vor');
   const buchst = [...new Set((vor.length ? vor : paare).map(x => x.b).filter(Boolean))];
@@ -436,28 +436,42 @@ function buildMain(nx, zs) {
   kopf.append(el('span', leer ? 'zstitel zsleer' : 'zstitel', !leer ? 'Mögliche Zs 2' : zs.unlesbar ? 'Zs 2: Tabelle nicht lesbar (Details)' : 'Zs 2: keine Angabe'), edit);
   det.append(kopf);
   if (leer) return;
-  const chip = x => {
-    const sp = el('span', 'zsc');
-    sp.append(el('span', 'chip', x.b), ' ' + x.r);
-    if (x.hand) sp.append(el('span', 'zshand', ' ✎'));
-    return sp;
-  };
-  // voraus groß, nicht bestimmbar normal, die übrigen klein und grau
-  [['vor', 'zsvor'], ['unklar', 'zsrow']].forEach(([klasse, cls]) => {
+  // Alle Anzeigen gleich gestaltet; Reihenfolge: voraus, unklar, hinten (Zs2.richtung)
+  const liste = el('div', 'zsliste');
+  ['vor', 'unklar', 'hinten'].forEach(klasse => {
     const teil = zs.paare.filter(x => x.klasse === klasse);
     if (!teil.length) return;
-    const row = el('div', cls);
-    teil.forEach(x => row.append(chip(x)));
-    det.append(row);
+    const gruppe = el('div', 'zsgruppe zs-' + klasse);
+    teil.forEach(x => {
+      const e = el('div', 'zse');
+      const zeile = el('div', 'zsz1');
+      zeile.append(el('span', 'chip', x.b), el('span', 'zsr', x.r + (x.hand ? ' ✎' : '')));
+      e.append(zeile);
+      if (x.bedingung) e.append(el('div', 'zsbed', x.bedingung));
+      if (klasse === 'unklar') {
+        const hinweis = el('div', 'zsbed zshinweis hide', 'Richtung nicht sicher bestimmt');
+        const frage = el('button', 'zsfrage', '?');
+        frage.type = 'button';
+        frage.setAttribute('aria-label', 'Richtung nicht sicher bestimmt');
+        frage.onclick = () => hinweis.classList.toggle('hide');
+        zeile.append(frage);
+        e.append(hinweis);
+      }
+      gruppe.append(e);
+    });
+    liste.append(gruppe);
   });
-  const weg = zs.paare.filter(x => x.klasse === 'weiter');
-  if (weg.length) {
-    const row = el('div', 'zsweg');
-    row.append(el('span', '', 'weitere:'));
-    weg.forEach(x => row.append(el('span', 'zsw', x.b + ' ' + x.r + (x.hand ? ' ✎' : ''))));
-    det.append(row);
-  }
+  det.append(liste);
   if (zs.unlesbar) det.append(el('div', 'zsmehr', 'Zs 2: Tabelle nicht lesbar (Details)'));
+  zsPassen();
+}
+
+// Viele Anzeigen: zweispaltig, wenn es sonst nicht in den Hauptblock passt
+function zsPassen() {
+  const det = $('details'), liste = det.querySelector('.zsliste');
+  if (!liste) return;
+  liste.classList.remove('zweisp');
+  if (det.scrollHeight > det.clientHeight + 1 && det.clientWidth >= 260) liste.classList.add('zweisp');
 }
 
 // Signatur des aufgebauten Hauptblocks: nur wenn sie sich ändert (andere Betriebsstelle, geänderte Daten), wird neu gebaut
@@ -537,6 +551,7 @@ function applyFs(v) {
   if (v === 'mittel') delete document.documentElement.dataset.fs; else document.documentElement.dataset.fs = v;
   fsBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setFs === v)));
   store.set('tf.fs', v);
+  zsPassen();
 }
 fsBtns.forEach(b => { b.onclick = () => applyFs(b.dataset.setFs); });
 
@@ -655,6 +670,7 @@ async function init() {
   if (typeof datenInit === 'function') datenInit();
   gpsAutostart();
   orteLaden();
+  new ResizeObserver(() => zsPassen()).observe(document.querySelector('.box.next'));   // andere Größe: Spalten neu wählen
   if (store.get('tf.map') === 'offen' && isPortrait()) openMap();
 }
 window.tf = { state, sim, gps, map, clock, onFix, setSource, applyRoute, fmtDist, updateQuality }; // zum Testen in der Konsole
