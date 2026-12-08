@@ -172,7 +172,12 @@ function openDetails(ril) {
   }
 
   // Zs 2
-  if (zs.length) {
+  if (!zs.length) {
+    const s = section('Mögliche Zs 2');
+    const tab = angaben.some(a => ZS2_TABELLE.test(a.titel || ''));
+    s.append(el('div', 'dval', tab ? 'Zs 2: Tabelle unten unter „Sonstiges“' : 'Zs 2: keine Angabe'));
+    body.append(s);
+  } else {
     any = true;
     const s = section('Mögliche Zs 2');
     zs.forEach(z => {
@@ -183,6 +188,7 @@ function openDetails(ril) {
       if (hk) d.append(el('span', 'herk', hk));
       s.append(d);
     });
+    if (zsDaten(ril).tabellen.length) s.append(el('div', 'dval', 'Weitere Zs-2-Tabellen unten unter „Sonstiges“'));
     body.append(s);
   }
 

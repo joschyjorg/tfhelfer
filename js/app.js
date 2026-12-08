@@ -334,16 +334,84 @@ function verweisTexte(p) {
   if (mehr.length) out.push('Weitere Angaben in Strecke ' + mehr.join(', ') + ': noch nicht geladen');
   return out;
 }
-// Zs 2 der Hauptanzeige, kompakt: je Signal-Standort eine Gruppe mit allen Buchstaben (Details zeigt die volle Liste)
-function zsGroups(ril) {
+// ---------- Zs 2 ----------
+// Angezeigt wird nur, was für genau diese Betriebsstelle gespeichert ist:
+//  - zeilen: eindeutig gelesene Einträge (Feld zs2)
+//  - tabellen: Zs-2-Tabellen aus dem Streckenbuch, die der Import nicht (vollständig) lesen konnte: wortgetreu
+// Ist beides leer, steht "keine Angabe". Nichts wird ergänzt oder von Nachbarn übernommen.
+const ZS2_TABELLE = /Buchstaben am Signal Zs\s?2/i;
+const ZS2_KOPF = /^(Standort\b|Buchstabe\b|[\d ]+$|•$)/;
+// Steht jede Zeile der Tabelle schon in den gelesenen Einträgen? (im Zweifel: nein, dann wird die Tabelle gezeigt)
+function zsGelesen(zeile, rows) {
+  const glatt = t => String(t || '').replace(/\s+/g, ' ').trim();
+  const z = glatt(zeile);
+  const paare = [...z.matchAll(/([A-Z])\s*=\s*/g)];
+  if (paare.length) return paare.every((m, i) => {
+    const r = glatt(z.slice(m.index + m[0].length, i + 1 < paare.length ? paare[i + 1].index : z.length));
+    return rows.some(x => x.buchstabe === m[1] && glatt(x.richtung) === r);
+  });
+  return rows.some(x => {
+    const ende = glatt(x.buchstabe + ' ' + x.richtung);
+    if (z === ende) return true;
+    return z.endsWith(' ' + ende) && glatt(x.standort).includes(z.slice(0, -ende.length).trim());
+  });
+}
+function zsDaten(ril) {
   const p = state.personal.stations && state.personal.stations[ril];
+  const zeilen = ((p && p.zs2) || []).filter(z => z.buchstabe || z.richtung);
+  const tabellen = [];
+  let imBuch = 0;
+  ((p && p.angaben) || []).filter(a => ZS2_TABELLE.test(a.titel || '')).forEach(a => {
+    imBuch++;
+    const lines = String(a.text || '').split('\n').concat((a.tabelle || []).map(r => r.text || ''))
+      .map(l => l.replace(/[ --]/g, ' ').trim()).filter(l => l && !ZS2_KOPF.test(l));
+    if (!lines.length || lines.every(l => zsGelesen(l, zeilen))) return;
+    const teil = (/^\[([^\]]+)\]/.exec(a.titel) || [])[1];
+    tabellen.push({ quelle: [a.strecke ? 'Strecke ' + a.strecke : '', teil || ''].filter(Boolean).join(', '), text: lines.join(' · ') });
+  });
+  return { zeilen, tabellen, imBuch };
+}
+// Fahrtrichtung: Nur wenn die Ziele reine Ortsnamen sind und ein Teil davon eindeutig voraus auf der Route liegt,
+// werden nur diese gezeigt. Sonst (auch bei "Schnellfahrstrecke", "Gleis", Klammerzusätzen) alle.
+function zsRichtung(rows, voraus, zurueck) {
+  const klein = t => String(t || '').trim().toLowerCase();
+  const ort = r => r && !/[()/,]|gleis|strecke|bahn\b|gbf|rbf|sfs/i.test(r);
+  if (!rows.length || !rows.every(z => ort(z.richtung))) return null;
+  const trifft = (r, namen) => namen.some(n => n === r || n.startsWith(r + ' ') || n.startsWith(r + '-'));
+  const v = voraus.map(klein), h = zurueck.map(klein);
+  const passt = rows.filter(z => trifft(klein(z.richtung), v) && !trifft(klein(z.richtung), h));
+  return passt.length && passt.length < rows.length ? passt : null;
+}
+// Alles für die Anzeige. idx: Platz der Betriebsstelle in der Route (ohne idx: keine Richtung bekannt)
+function zsInfo(ril, idx) {
+  const d = zsDaten(ril);
+  let rows = d.zeilen, weitere = 0;
+  const sts = state.route && state.route.stations;
+  if (!d.tabellen.length && sts && idx >= 0) {
+    const passt = zsRichtung(rows, sts.slice(idx + 1).map(s => s.name), sts.slice(0, idx).map(s => s.name));
+    if (passt) { weitere = rows.length - passt.length; rows = passt; }
+  }
   const groups = [];
-  ((p && p.zs2) || []).filter(z => z.buchstabe || z.richtung).forEach(z => {
-    let g = groups.find(x => x.standort === (z.standort || ''));
-    if (!g) { g = { standort: z.standort || '', chips: [] }; groups.push(g); }
+  rows.forEach(z => {
+    const standort = String(z.standort || '').replace(/[,;:\s]+$/, '');
+    let g = groups.find(x => x.standort === standort);
+    if (!g) { g = { standort, chips: [] }; groups.push(g); }
     g.chips.push({ b: z.buchstabe, r: z.richtung });
   });
-  return groups;
+  // Kurzmarke für "Danach" und "Zuletzt"
+  const buchst = [...new Set(rows.map(z => z.buchstabe).filter(Boolean))];
+  const kurz = d.tabellen.length ? 'Zs 2 Tab.' : !rows.length ? 'Zs 2 –'
+    : buchst.length && buchst.length <= 2 ? 'Zs 2 ' + buchst.join(' ') : 'Zs 2 ✓';
+  return { groups, tabellen: d.tabellen, weitere, kurz };
+}
+// Bei jedem Positionswert gebraucht: nur neu rechnen, wenn sich Betriebsstelle, Route oder Daten ändern
+let zsCache = { daten: null, route: null, map: new Map() };
+function zsFuer(stn, idx) {
+  if (zsCache.daten !== state.personal || zsCache.route !== state.route) zsCache = { daten: state.personal, route: state.route, map: new Map() };
+  const key = stn.ril100 + '|' + idx;
+  let v = zsCache.map.get(key);
+  if (!v) { v = zsInfo(stn.ril100, idx); v.sig = JSON.stringify(v); zsCache.map.set(key, v); }
+  return v;
 }
 
 // Wie viele Betriebsstellen sind passiert? Gerechnet wird aus der Lage entlang der Strecke,
@@ -365,7 +433,7 @@ function setText(e, text) { if (e.textContent !== text) e.textContent = text; }
 // WICHTIG: Schaltflächen werden NICHT bei jedem Positionswert neu gebaut. Sonst verschwindet der Knopf zwischen
 // Drücken und Loslassen, und der Klick geht verloren. Name und Klick werden nur gesetzt, wenn sich die
 // Betriebsstelle ändert; bei jedem Wert ändert sich nur der Entfernungstext.
-function setMini(prefix, stn, dist) {
+function setMini(prefix, stn, dist, zs) {
   const nm = $(prefix + 'Name');
   const key = stn ? stn.ril100 + '|' + stn.name : '';
   if (nm.dataset.key !== key) {
@@ -374,12 +442,13 @@ function setMini(prefix, stn, dist) {
     nm.disabled = !stn;
     nm.onclick = stn ? () => openDetails(stn.ril100) : null;
   }
+  setText($(prefix + 'Zs'), zs ? zs.kurz : '');
   const d = $(prefix + 'Dist');
   if (d) setText(d, stn && dist != null ? fmtDist(dist) : '');
 }
 
 // Hauptblock: Name der nächsten Betriebsstelle und darunter Zs 2
-function buildMain(nx, groups) {
+function buildMain(nx, zs) {
   const det = $('details'), nn = $('nextName');
   det.replaceChildren();
   nn.replaceChildren();
@@ -389,9 +458,13 @@ function buildMain(nx, groups) {
     nb.onclick = () => openDetails(nx.ril100);
     nn.append(nb);
   } else nn.textContent = 'Ziel erreicht';
-  if (!groups.length) return;
+  if (!zs) return;
+  if (!zs.groups.length && !zs.tabellen.length) {
+    det.append(el('div', 'zsleer', 'Zs 2: keine Angabe'));
+    return;
+  }
   det.append(el('span', 'lab zshead', 'Mögliche Zs 2'));
-  groups.forEach(g => {
+  zs.groups.forEach(g => {
     const zr = el('div', 'zsrow');
     if (g.standort) zr.append(el('span', 'zsst', g.standort + ':'));
     g.chips.forEach(ch => {
@@ -401,6 +474,12 @@ function buildMain(nx, groups) {
       zr.append(sp);
     });
     det.append(zr);
+  });
+  if (zs.weitere) det.append(el('div', 'zsmehr', 'Andere Richtung: ' + zs.weitere + ' in Details'));
+  zs.tabellen.forEach(t => {
+    const d = el('div', 'zstab');
+    d.append(el('span', 'zsst', 'Tabelle' + (t.quelle ? ' (' + t.quelle + ')' : '') + ': '), t.text);
+    det.append(d);
   });
 }
 
@@ -420,12 +499,12 @@ function render() {
   const last = state.passed > 0 ? sts[state.passed - 1] : null;      // Zuletzt: zuletzt passierte Betriebsstelle
   const nx = state.passed < sts.length ? sts[state.passed] : null;   // Hauptanzeige: nächste voraus
   const after = state.passed + 1 < sts.length ? sts[state.passed + 1] : null; // Danach
-  setMini('last', last, null);
-  setMini('after', after, after ? after.s - s : null);
+  setMini('last', last, null, last && zsFuer(last, state.passed - 1));
+  setMini('after', after, after ? after.s - s : null, after && zsFuer(after, state.passed + 1));
   setText($('distNext'), nx ? fmtDist(nx.s - s) : fmtDist(0));
-  const groups = nx ? zsGroups(nx.ril100) : [];
-  const sig = (nx ? nx.ril100 : 'ziel') + '|' + state.passed + '|' + JSON.stringify(groups);
-  if (sig !== mainSig) { mainSig = sig; buildMain(nx, groups); }
+  const zs = nx ? zsFuer(nx, state.passed) : null;
+  const sig = (nx ? nx.ril100 : 'ziel') + '|' + state.passed + '|' + (zs ? zs.sig : '');
+  if (sig !== mainSig) { mainSig = sig; buildMain(nx, zs); }
   const zielSt = r.stations[r.stations.length - 1];
   // Entfernung bis Ziel nur zeigen, wenn die nächste Betriebsstelle nicht schon das Ziel ist
   $('goalBox').classList.toggle('invis', !nx || nx === zielSt); // Platz bleibt erhalten, damit nichts springt
