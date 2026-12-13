@@ -130,6 +130,13 @@ function angabeBlock(a) {
 function openDetails(ril, behalten) {
   const { net, p } = stationData(ril);
   if (!net) return;
+  if (FahrtNetz.istKunstId(ril)) {   // nur aus dem großen Netz, ohne Ril 100: hier kann nichts stehen
+    detailRil = null;
+    $('detailTitle').textContent = net.name;
+    $('detailBody').replaceChildren(el('p', 'mut keine', 'keine Daten'), el('p', 'dfoot', 'Auszug, nicht verbindlich. Maßgebend sind Streckenbuch und La.'));
+    $('detailDlg').showModal();
+    return;
+  }
   detailRil = ril;
   const name = personalName(net, p);
   $('detailTitle').textContent = name;

@@ -15,7 +15,8 @@ const Bearbeiten = (() => {
   const ANSICHTEN = { route: 'tkoerper', editor: 'teditor', luecken: 'tlueckenAnsicht', korr: 'tkorrAnsicht', tourForm: 'ttourForm', touren: 'ttourenAnsicht' };
   let jetzt = 'route', vorher = [];
   let verlauf = false, zurueckOffen = 0;       // höchstens EIN Eintrag im Verlauf, solange eine Unteransicht offen ist ("Zurück" von Android)
-  function verlaufMerken() { if (!verlauf && !zurueckOffen) { history.pushState({ tfTour: 1 }, ''); verlauf = true; } }
+  const eingebettet = /[?&]ein=1\b/.test(location.search);    // im Hauptbildschirm: "Zurück" schließt dort das ganze Fenster
+  function verlaufMerken() { if (!eingebettet && !verlauf && !zurueckOffen) { history.pushState({ tfTour: 1 }, ''); verlauf = true; } }
   function verlaufLoesen() { if (verlauf) { verlauf = false; zurueckOffen++; history.back(); } }
   window.addEventListener('popstate', () => {
     if (zurueckOffen) { zurueckOffen--; if (!zurueckOffen && jetzt !== 'route') verlaufMerken(); return; }

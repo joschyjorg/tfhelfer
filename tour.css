@@ -121,3 +121,8 @@
   .tpzoom{gap:4px}
   .tpzoom button{height:44px;width:44px;min-height:44px}
 }
+
+/* Im Hauptbildschirm eingebettet: eigene Kopfzeile dort */
+.tourseite.eingebettet .top{display:none}
+.tourseite.eingebettet main.tp{padding-top:4px}
+#tfahren{width:100%;margin-bottom:8px}

@@ -230,7 +230,4 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* ohne Offline-Cache weiterarbeiten */ }); });
 }
 
-// "Tour planen" ist eine eigene Seite (eigene Installation möglich); ihre Daten werden erst dort gelesen
-$('tourBtn').onclick = () => { $('menuDlg').close(); modalHistory.whenIdle(() => { location.href = 'tour/?von=helfer'; }); };
-
 window.tfData = { replaceData, doLaden, doSichern, parseDatei, getMeta: () => meta };

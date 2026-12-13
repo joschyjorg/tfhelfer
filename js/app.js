@@ -13,7 +13,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ohne Speicher weiterarbeiten */ } }
 };
 const state = {
-  passed: 0, net: null, personal: {}, roh: {}, korr: null, korrOffen: new Set(), route: null, sel: null, pos: null, proj: null, heading: 0, lastS: 0,
+  passed: 0, net: null, netEigen: null, plan: null, simRoute: null, personal: {}, roh: {}, korr: null, korrOffen: new Set(), route: null, sel: null, pos: null, proj: null, heading: 0, lastS: 0,
   source: 'none',        // aktive Positionsquelle: 'none' | 'gps' | 'sim' (nie mehr als eine)
   fix: null,             // letzter Wert der Quelle { lat, lon, acc, speed, heading, at }
   hasLock: false,        // gibt es schon eine auf die Strecke bezogene Position?
@@ -48,7 +48,7 @@ const themeBtns = document.querySelectorAll('[data-set-theme]');
 function getColors() {
   const cs = getComputedStyle(document.documentElement);
   const g = n => cs.getPropertyValue(n).trim();
-  return { mapbg: g('--mapbg'), route: g('--route'), done: g('--done'), tx: g('--tx'), panel: g('--panel'), mut: g('--mut') };
+  return { mapbg: g('--mapbg'), route: g('--route'), done: g('--done'), tx: g('--tx'), panel: g('--panel'), mut: g('--mut'), warnbg: g('--warnbg') };
 }
 function applyTheme(t) {
   const root = document.documentElement;
@@ -73,7 +73,7 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () 
 // Ein Wert hat die Form { lat, lon, acc (m), speed (m/s oder null), heading (Grad oder null) }.
 const map = createMap($('map'), getColors);
 const sim = createSim(
-  () => state.route,
+  () => state.simRoute || state.plan,
   (lat, lon, ex) => onFix({ lat, lon, acc: 5, speed: ex ? ex.speed : 0, heading: ex ? ex.heading : null }, 'sim'),
   () => { $('simPlay').textContent = 'Start'; }
 );
@@ -102,8 +102,9 @@ function fixSpeed(fix, prev) {
 
 // Wert auf die Strecke legen (Projektion), Richtung bestimmen, Anzeige aktualisieren
 function applyFix(fix, prev, now) {
-  const route = state.route;
   state.pos = { lat: fix.lat, lon: fix.lon };
+  if (typeof Fahrt !== 'undefined') Fahrt.position(fix, prev, now);   // Linie und Abweichung: kann die angezeigte Route wechseln
+  const route = state.route;
   if (!route) return;
   // Ganze Strecke durchsuchen: beim ersten Wert und nach mehr als 2 Minuten Signalverlust. Sonst nur ein Fenster um die letzte Stelle.
   const whole = !state.hasLock || now - state.lastApplyAt > REACQ_MS;
@@ -121,6 +122,7 @@ function applyFix(fix, prev, now) {
       if (g.off <= OFF_ROUTE_M && Math.abs(g.s - state.lastS) > WINDOW_M) {
         if (state.cand && Math.abs(g.s - state.cand.s) < 500) {
           if (now - state.cand.since >= REACQ_CONFIRM_MS) { pr = g; state.cand = null; }
+          else state.cand.s = g.s;    // mitwandern: man fährt ja weiter (sonst klappt es bei hohem Tempo nie)
         } else state.cand = { s: g.s, since: now };
       } else state.cand = null;
       if (pr !== g) pr = Object.assign({}, pr, { s: state.lastS }); // Entfernungen bleiben bei der letzten bekannten Stelle
@@ -139,6 +141,7 @@ function applyFix(fix, prev, now) {
     state.headingSet = true;
   } else if (!state.headingSet) state.heading = pr.bearing; // Anfang: Richtung der Strecke
   map.setPosition(state.pos, state.heading, pr.s);
+  if (typeof Karte !== 'undefined') Karte.position(state.pos, state.heading);
   render();
 }
 
@@ -153,6 +156,7 @@ function showStart() {
   state.heading = state.proj.bearing;
   state.headingSet = false;
   map.setPosition(state.pos, state.heading, state.proj.s);
+  if (typeof Karte !== 'undefined') Karte.position(state.pos, state.heading);
   render();
 }
 
@@ -169,12 +173,13 @@ function updateQuality() {
   const sb = $('gpsStatus');
   sb.classList.toggle('hide', q === 'ok');
   sb.classList.toggle('quiet', q === 'off');
-  if (sb.textContent !== text) sb.textContent = text;
   document.querySelector('.side').classList.toggle('stale', q !== 'ok');
   map.setStale(q !== 'ok');
-  // "Nicht auf der Strecke" nur bei brauchbarem Signal
+  if (typeof Fahrt !== 'undefined' && Fahrt.signal(q)) text += ' · Position geschätzt';
+  if (sb.textContent !== text) sb.textContent = text;
+  // "Nicht auf der Strecke" nur bei brauchbarem Signal (und wenn keine genauere Meldung zur Abweichung gezeigt wird)
   const pr = state.proj;
-  const off = q === 'ok' && !!pr && pr.off > OFF_ROUTE_M;
+  const off = q === 'ok' && !!pr && pr.off > OFF_ROUTE_M && !(typeof Fahrt !== 'undefined' && Fahrt.abweichend());
   $('offwarn').classList.toggle('hide', !off);
   if (off) setText($('offdist'), '· Abstand ' + fmtDist(pr.off));
 }
@@ -192,6 +197,7 @@ function setSource(kind) {
   $('testMode').checked = kind === 'sim';
   $('simPanel').classList.toggle('hide', kind !== 'sim');
   store.set('tf.gps', kind === 'gps' ? 'on' : 'off');
+  if (typeof Fahrt !== 'undefined') Fahrt.neu();
   updateQuality();
   if (kind === 'gps') gps.start();
   if (kind === 'sim') sim.emit();
@@ -251,8 +257,8 @@ async function gpsAutostart() {
   } catch (e) { /* ohne Permissions-API nur per Knopf */ }
 }
 
-// Vorläufige Schlüssel ("TMP-...", echte Ril 100 noch unbekannt) werden nie als Ril 100 angezeigt
-function rilText(ril) { return /^TMP-/.test(ril || '') ? '' : ril; }
+// Vorläufige Schlüssel ("TMP-...", echte Ril 100 noch unbekannt, und "N123" für Orte des großen Netzes ohne Ril 100) werden nie angezeigt
+function rilText(ril) { return /^(TMP-|N\d+$)/.test(ril || '') ? '' : ril; }
 
 // ---------- Anzeige rechts ----------
 // Auf der Hauptseite stehen nur Name, Entfernung und Zs 2. Rufnummern, Strecke und Angaben stehen in "Details".
@@ -349,25 +355,41 @@ let tourOrte = [];
 let orteCache = { netz: null, tour: null, liste: [] };
 function bekannteOrte() {
   if (orteCache.netz !== state.net || orteCache.tour !== tourOrte) {
-    orteCache = { netz: state.net, tour: tourOrte, liste: ((state.net && state.net.stations) || []).concat(tourOrte) };
+    const eigen = state.netEigen || state.net;
+    orteCache = { netz: state.net, tour: tourOrte, liste: ((eigen && eigen.stations) || []).concat(tourOrte) };
   }
   return orteCache.liste;
 }
-async function orteLaden() {
+// Große Netzdaten (tour.json) und Handeinträge lesen. state.net enthält danach alle Betriebsstellen (eigene und die des Netzes).
+async function netzDatenLaden() {
   const d = await Store.loadTour();
   tourOrte = ((d && d.tour_stationen) || []).map(x => ({ name: x[1], lat: x[2], lon: x[3] }));
-  if (state.route) render();
+  const da = !!d && istTourDaten(d) && FahrtNetz.setzen(d, await Store.loadKorrekturen(), state.netEigen);
+  if (!da) FahrtNetz.setzen(null);
+  state.net = da ? { stations: state.netEigen.stations.concat(FahrtNetz.zusatzStationen(state.netEigen)), segments: state.netEigen.segments } : state.netEigen;
+  if (typeof Karte !== 'undefined') Karte.daten();
+}
+// Nach neu geladenen Daten oder geänderten Handeinträgen: Netz neu aufbauen und dieselbe Route neu berechnen
+async function orteLaden() {
+  if (!state.netEigen) return;
+  await netzDatenLaden();
+  if (!state.sel) return;
+  const alt = state.route, merk = { proj: state.proj, lastS: state.lastS, passed: state.passed };
+  if (applyRoute(state.sel)) return;
+  // Dieselbe Strecke: die Lage bleibt (nichts springt)
+  if (alt && state.source === 'none' && Math.abs(alt.total - state.route.total) < 50) { Object.assign(state, merk); render(); }
 }
 // Alles für die Anzeige. idx: Platz der Betriebsstelle in der Route (ohne idx: keine Richtung bekannt)
 function zsInfo(ril, idx) {
   const p = state.personal.stations && state.personal.stations[ril];
+  const keineDaten = !p;   // Betriebsstelle nur aus dem Netz: nichts zu ihr geladen
   const paare = Zs2.richtung((p && p.zsPaare) || [], state.route, idx, bekannteOrte())
     .map(x => ({ b: x.b, r: x.r, klasse: x.klasse, bedingung: Zs2.bedingung(x.notiz, x.teils), hand: !!x._korr }));
   // Kurzmarke für "Danach" und "Zuletzt": die Buchstaben voraus, sonst alle
   const vor = paare.filter(x => x.klasse === 'vor');
   const buchst = [...new Set((vor.length ? vor : paare).map(x => x.b).filter(Boolean))];
-  const kurz = !paare.length ? 'Zs 2 –' : buchst.length <= 2 ? 'Zs 2 ' + buchst.join(' ') : 'Zs 2 ✓';
-  return { ril, paare, unlesbar: (p && p.zsUnlesbar) || 0, kurz };
+  const kurz = keineDaten ? 'keine Daten' : !paare.length ? 'Zs 2 –' : buchst.length <= 2 ? 'Zs 2 ' + buchst.join(' ') : 'Zs 2 ✓';
+  return { ril, paare, unlesbar: (p && p.zsUnlesbar) || 0, kurz, keineDaten };
 }
 // Bei jedem Positionswert gebraucht: nur neu rechnen, wenn sich Betriebsstelle, Route oder Daten ändern
 let zsCache = { daten: null, route: null, orte: null, map: new Map() };
@@ -433,7 +455,8 @@ function buildMain(nx, zs) {
   edit.setAttribute('aria-label', 'Zs 2 ändern');
   edit.onclick = () => zsFenster(zs.ril);
   const leer = !zs.paare.length;
-  kopf.append(el('span', leer ? 'zstitel zsleer' : 'zstitel', !leer ? 'Mögliche Zs 2' : zs.unlesbar ? 'Zs 2: Tabelle nicht lesbar (Details)' : 'Zs 2: keine Angabe'), edit);
+  if (FahrtNetz.istKunstId(zs.ril)) edit.classList.add('hide');   // ohne feste Kennung kann nichts gespeichert werden
+  kopf.append(el('span', leer ? 'zstitel zsleer' : 'zstitel', !leer ? 'Mögliche Zs 2' : zs.keineDaten ? 'keine Daten' : zs.unlesbar ? 'Zs 2: Tabelle nicht lesbar (Details)' : 'Zs 2: keine Angabe'), edit);
   det.append(kopf);
   if (leer) return;
   // Alle Anzeigen gleich gestaltet; Reihenfolge: voraus, unklar, hinten (Zs2.richtung)
@@ -501,6 +524,7 @@ function render() {
   $('goalBox').classList.toggle('invis', !nx || nx === zielSt); // Platz bleibt erhalten, damit nichts springt
   setText($('distGoal'), fmtDist(r.total - s));
   setText($('goalName'), zielSt.name);
+  if (typeof Fahrt !== 'undefined') Fahrt.zeigen();   // Streckennummer, auf der man ist
 
   updateQuality(); // "Nicht auf der Strecke" und grau/aktuell je nach Signal
 
@@ -514,19 +538,47 @@ function showError(msg) {
   $('errbox').classList.toggle('hide', !msg);
 }
 
+// sel: { start, ziel, via } (Kennungen) oder { punkte: [{ ril, name, lat, lon }], meiden }.
+// Mit den Daten aus tour.json gilt dieselbe Wegsuche wie in "Tour planen", sonst das kleine Netz der App.
+function routeBauen(sel) {
+  const meiden = sel.meiden !== undefined ? !!sel.meiden : store.get('tf.sfsMeiden') !== '0';
+  const eigen = state.netEigen;
+  const imEigenen = id => eigen.stations.some(s => s.ril100 === id);
+  const klein = () => (imEigenen(sel.start) && imEigenen(sel.ziel) ? Route.build(eigen, sel.start, sel.ziel, sel.via) : { error: 'missing' });
+  if (!FahrtNetz.bereit()) return klein();
+  let punkte = sel.punkte;
+  if (!punkte) {
+    const p = id => FahrtNetz.punktZuId(id, state.net.stations);
+    const start = p(sel.start), ziel = p(sel.ziel);
+    if (!start || !ziel) return { error: 'missing' };
+    // Zwischenpunkte in der Reihenfolge ihres Abstands vom Start (wie bisher)
+    const weit = q => { const a = FahrtNetz.index(start), b = FahrtNetz.index(q); const w = a === null || b === null ? null : FahrtNetz.weg([a, b], meiden); return w && w.kanten ? TourNetz.km(FahrtNetz.netz(), w.kanten) : Infinity; };
+    const via = [...new Set(sel.via || [])].filter(v => v !== sel.start && v !== sel.ziel).map(p).filter(Boolean)
+      .map(q => ({ q, km: weit(q) })).sort((a, b) => a.km - b.km).map(x => x.q);
+    punkte = [start, ...via, ziel];
+  }
+  const r = FahrtNetz.route(punkte, meiden, eigen);
+  if (r.route) return Object.assign(r.route, { meiden });
+  if (!sel.punkte) { const k = klein(); if (!k.error) return k; }
+  return { error: r.fehler, fehlt: r.fehlt };
+}
+
 function applyRoute(sel) {
-  const res = Route.build(state.net, sel.start, sel.ziel, sel.via);
+  const res = routeBauen(sel);
   if (res.error) return res.error;
-  state.sel = { start: sel.start, ziel: sel.ziel, via: res.via };
-  state.route = res;
-  state.proj = null; state.lastS = 0; state.pos = null; state.passed = 0; state.hasLock = false; state.cand = null;
+  state.sel = { start: res.startId, ziel: res.zielId, via: res.via };
+  if (res.punkte) Object.assign(state.sel, { punkte: res.punkte, meiden: res.meiden });
+  state.plan = res;
+  state.simRoute = null;
   store.set('tf.route', JSON.stringify(state.sel));
-  const nm = id => state.net.stations.find(s => s.ril100 === id).name;
-  $('routeName').textContent = nm(res.startId) + ' → ' + nm(res.zielId) + (res.via.length ? '  (+' + res.via.length + ')' : '');
+  const name = s => s.name;
+  $('routeName').textContent = name(res.stations[0]) + ' → ' + name(res.stations[res.stations.length - 1]) + (res.via.length ? '  (+' + res.via.length + ')' : '');
   $('simPos').max = Math.round(res.total);
   sim.reset();
   $('simPlay').textContent = 'Start';
-  map.setRoute(res);
+  if (typeof Fahrt !== 'undefined') Fahrt.neu();
+  if (typeof Karte !== 'undefined') Karte.route();
+  routeZeigen(res);
   map.setFollow();
   // Gibt es schon einen brauchbaren Wert der aktiven Quelle, gilt er sofort für die neue Route
   const f = state.fix;
@@ -534,6 +586,13 @@ function applyRoute(sel) {
   else if (state.source === 'gps' && f && f.acc <= GPS_MAX_ACC_M) applyFix(f, null, clock.now());
   else showStart();
   return null;
+}
+
+// Die angezeigte Route wechseln (Plan, befahrene Linie): Lage und Blöcke beginnen neu
+function routeZeigen(res) {
+  state.route = res;
+  state.proj = null; state.lastS = 0; state.pos = null; state.passed = 0; state.hasLock = false; state.cand = null;
+  map.setRoute(res);
 }
 
 // ---------- Bedienelemente ----------
@@ -609,6 +668,7 @@ const posEl = $('simPos');
 posEl.oninput = () => { sim.s = +posEl.value; sim.emit(); };
 $('simSpeed').onchange = e => { sim.speedKmh = +e.target.value; };
 $('simFactor').onchange = e => { sim.factor = +e.target.value; };
+$('simTunnel').onclick = () => { sim.tunnel = !sim.tunnel; $('simTunnel').setAttribute('aria-pressed', String(sim.tunnel)); if (!sim.tunnel) sim.emit(); };
 $('simOff').oninput = e => {
   sim.offset = +e.target.value;
   $('simOffVal').textContent = fmtDist(Math.abs(sim.offset));
@@ -632,18 +692,19 @@ async function init() {
   applyFs(store.get('tf.fs') || 'mittel');
   applyBg(store.get('tf.bg') || 'an');
   // Hintergrundkarte: optional, die App läuft auch ohne sie
-  loadJson('hintergrund.json', false).then(d => { if (d && d.format_version === 1) map.setBackground(d); });
+  loadJson('hintergrund.json', false).then(d => { if (d && d.format_version === 1) { map.setBackground(d); if (typeof Karte !== 'undefined') Karte.hintergrund(d); } });
   state.roh = (await Store.loadPersonal()) || {};   // ohne persönliche Daten läuft die App trotzdem
   state.korr = (await Store.loadDatenKorr()) || DatenKorrektur.leer();
   datenNeuAufbauen();
   try {
-    state.net = await loadJson(DATA.network, true);
+    state.netEigen = state.net = await loadJson(DATA.network, true);
   } catch (e) {
     showError('Streckendaten (network.json) konnten nicht geladen werden. Bitte die App einmal mit Internet öffnen oder über App-starten.bat starten.');
     if (typeof datenInit === 'function') datenInit();
     return;
   }
-  const ids = state.net.stations.map(s => s.ril100);
+  await netzDatenLaden();
+  const ids = state.netEigen.stations.map(s => s.ril100);
   let sel = null;
   try { sel = JSON.parse(store.get('tf.route')); } catch (e) { sel = null; }
   // Standardroute, wenn keine gemerkte gültig ist: vom ersten Eintrag zur am weitesten entfernten Betriebsstelle, die verbunden ist
@@ -651,27 +712,29 @@ async function init() {
   const standard = () => {
     for (const a of ids) {
       for (let k = ids.length - 1; k >= 0; k--) {
-        if (ids[k] !== a && !Route.build(state.net, a, ids[k], []).error) return { start: a, ziel: ids[k], via: [] };
+        if (ids[k] !== a && !Route.build(state.netEigen, a, ids[k], []).error) return { start: a, ziel: ids[k], via: [] };
       }
     }
     return null;
   };
-  if (!sel || !ids.includes(sel.start) || !ids.includes(sel.ziel) || sel.start === sel.ziel) sel = standard();
-  if (sel) sel.via = (sel.via || []).filter(v => ids.includes(v));
+  const alle = state.net.stations.map(s => s.ril100);
+  const gueltig = x => !!x && (FahrtNetz.bereit() && x.punkte ? x.punkte.length > 1 : alle.includes(x.start) && alle.includes(x.ziel) && x.start !== x.ziel);
+  if (!gueltig(sel)) sel = standard();
+  if (sel) sel.via = (sel.via || []).filter(v => alle.includes(v));
   if (!sel || applyRoute(sel)) { const d = standard(); if (d) applyRoute(d); }
   setInterval(() => { sim.tick(performance.now()); }, 50);
   // Jede Sekunde: Signalzustand und Anzeige in Info prüfen. Die Simulation im Stand meldet sich weiter (wie ein GPS im Stand).
   setInterval(() => {
-    if (state.source === 'sim' && !sim.playing) sim.emit();
+    if (state.source === 'sim' && !sim.playing && !sim.tunnel) sim.emit();
     updateQuality();
     updateGpsUi();
   }, 1000);
   updateGpsUi();
   if (typeof datenInit === 'function') datenInit();
   gpsAutostart();
-  orteLaden();
   new ResizeObserver(() => zsPassen()).observe(document.querySelector('.box.next'));   // andere Größe: Spalten neu wählen
   if (store.get('tf.map') === 'offen' && isPortrait()) openMap();
 }
 window.tf = { state, sim, gps, map, clock, onFix, setSource, applyRoute, fmtDist, updateQuality }; // zum Testen in der Konsole
-init();
+// erst starten, wenn alle Dateien geladen sind (fahrt.js, karte.js folgen nach dieser)
+document.addEventListener('DOMContentLoaded', init);

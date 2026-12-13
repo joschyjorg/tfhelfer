@@ -29,7 +29,7 @@ const pick = { opts: null, idx: [], byRil: new Map(), tab: 'suche', strecke: nul
 
 function remember(ril) {
   const e = pick.byRil.get(ril);
-  if (!e) return;
+  if (!e || FahrtNetz.istKunstId(ril)) return;
   store.set('tf.recentSt', JSON.stringify([ril].concat(loadList('tf.recentSt').filter(x => x !== ril)).slice(0, RECENT_STATIONS)));
 }
 
@@ -239,9 +239,12 @@ function takeRoute(sel) {
   if (sel.start === sel.ziel) { routeError(['Start und Ziel dürfen nicht gleich sein.']); return false; }
   const via = sel.via.filter(Boolean);
   const points = [sel.start, ...via, sel.ziel];
+  // Unverändert gegenüber der jetzigen Fahrt: deren Punkte und Reihenfolge behalten
+  const s = state.sel;
+  const gleich = s && s.punkte && JSON.stringify([s.start, s.via, s.ziel]) === JSON.stringify([sel.start, via, sel.ziel]);
   const missing = points.find(r => !netStation(r));
   if (missing) { routeError(['Betriebsstelle ' + missing + ' ist nicht mehr in den Daten.']); return false; }
-  for (let i = 0; i + 1 < points.length; i++) {
+  for (let i = 0; !FahrtNetz.bereit() && i + 1 < points.length; i++) {
     const chain = Suche.gapChain(state.net, points[i], points[i + 1]);
     if (!chain.length) continue;
     const lines = ['Keine Verbindung zwischen ' + stationName(points[i]) + ' und ' + stationName(points[i + 1]) + '.',
@@ -250,8 +253,8 @@ function takeRoute(sel) {
     routeError(lines);
     return false;
   }
-  const err = applyRoute({ start: sel.start, ziel: sel.ziel, via });
-  if (err) { routeError(['Diese Route konnte nicht gebaut werden.']); return false; }
+  const err = applyRoute(gleich ? { punkte: s.punkte, meiden: store.get('tf.sfsMeiden') !== '0' } : { start: sel.start, ziel: sel.ziel, via });
+  if (err) { routeError([err === 'weg' ? 'Zwischen diesen Betriebsstellen gibt es in den Daten keinen Weg.' : 'Diese Route konnte nicht gebaut werden.']); return false; }
   const entry = { start: sel.start, ziel: sel.ziel, via };
   const same = x => JSON.stringify([x.start, x.via, x.ziel]) === JSON.stringify([entry.start, entry.via, entry.ziel]);
   store.set('tf.recentRoutes', JSON.stringify([entry].concat(loadList('tf.recentRoutes').filter(x => !same(x))).slice(0, RECENT_ROUTES)));
@@ -285,6 +288,7 @@ $('routeBtn').onclick = () => {
   routeError();
   drawFields();
   drawRecentRoutes();
+  Fahrt.dialogZeigen();
   $('routeDlg').showModal();
   $('routeDlg').querySelector('.dbody').scrollTop = 0;
 };

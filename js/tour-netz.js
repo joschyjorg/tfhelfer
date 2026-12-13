@@ -50,9 +50,10 @@ const TourNetz = (() => {
 
   // Kürzester fahrbarer Weg über die Punkte (Start, Via..., Ziel). strafe: Map Kante -> Faktor (für die Suche nach Alternativen).
   // Ergebnis: Liste gerichteter Kanten oder null (und welcher Abschnitt nicht geht).
-  function weg(g, punkte, strafe) {
+  function weg(g, punkte, strafe, opt) {
     const alle = [];
-    let vorher = -1;     // letzte Kante des vorigen Abschnitts (auch am Via-Punkt gilt die Fahrtrichtung)
+    // opt.vorKante: man ist schon auf diesem gerichteten Abschnitt und darf am Anfang nicht wenden ("Route neu berechnen")
+    let vorher = opt && opt.vorKante !== undefined ? opt.vorKante : -1;     // letzte Kante des vorigen Abschnitts (auch am Via-Punkt gilt die Fahrtrichtung)
     for (let t = 0; t + 1 < punkte.length; t++) {
       const start = punkte[t], ziel = punkte[t + 1];
       if (start === ziel) continue;
@@ -62,7 +63,10 @@ const TourNetz = (() => {
       const wende = (v, richt, d) => (winkel(richt, ab(g, d)) > TOUR_KNICK || (d ^ 1) === -1);
       for (const d of g.aus[start]) {
         let extra = 0;
-        if (vorher >= 0 && wende(start, an(g, vorher), d)) extra = TOUR_STRAFE;   // Wenden am Via ist erlaubt, aber nicht bevorzugt
+        if (vorher >= 0 && wende(start, an(g, vorher), d)) {
+          if (t === 0 && opt && opt.vorKante !== undefined) continue;
+          extra = TOUR_STRAFE;   // Wenden am Via ist erlaubt, aber nicht bevorzugt
+        }
         setze(d, laenge(d) + extra, -1);
       }
       let ende = -1;

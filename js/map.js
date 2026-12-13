@@ -13,7 +13,7 @@ function createMap(canvas, getColors) {
     route: null, pos: null, heading: 0, s: 0, stale: false,
     side: SIDES[3], lastFollowSide: SIDES[3],
     follow: true, overview: false, cx: 0, cy: 0,   // cx, cy: Kartenmitte (Meter), nur wenn nicht gefolgt wird
-    bgData: null, bgOn: true, bg: null, moving: false, focus: 0,
+    bgData: null, bgOn: true, bg: null, moving: false, focus: 0, art: '',
     w: 0, h: 0, dpr: 1
   };
   const clampSide = (v, max) => Math.max(SIDE_MIN, Math.min(max == null ? SIDE_MAX : max, v));
@@ -158,7 +158,7 @@ function createMap(canvas, getColors) {
     const out = [];
     const host = canvas.parentElement, cr = canvas.getBoundingClientRect();
     if (!host) return out;
-    host.querySelectorAll('.mapctl, .gpsstat:not(.hide), .simpanel:not(.hide)').forEach(e => {
+    host.querySelectorAll('.mapctl, .mapart:not(.hide), .gpsstat:not(.hide), .simpanel:not(.hide)').forEach(e => {
       const r = e.getBoundingClientRect();
       if (r.width) out.push({ x0: r.left - cr.left, y0: r.top - cr.top, x1: r.right - cr.left, y1: r.bottom - cr.top });
     });
@@ -268,14 +268,16 @@ function createMap(canvas, getColors) {
     // Positionspfeil (dreht sich mit der Fahrtrichtung); grau, wenn das GPS-Signal fehlt oder ungenau ist
     if (st.pos) {
       const q = px(st.pos.lat, st.pos.lon);
-      const col = st.stale ? c.mut : c.route;
+      const col = st.art === 'ab' ? c.warnbg : st.art === 'geschaetzt' || st.stale ? c.mut : c.route;
       ctx.save();
       ctx.translate(q[0], q[1]);
       ctx.beginPath(); ctx.arc(0, 0, 26, 0, 7); ctx.fillStyle = col; ctx.globalAlpha = 0.25; ctx.fill(); ctx.globalAlpha = 1;
       ctx.rotate(st.heading * Geo.D2R);
       ctx.beginPath();
       ctx.moveTo(0, -20); ctx.lineTo(14, 16); ctx.lineTo(0, 8); ctx.lineTo(-14, 16); ctx.closePath();
-      ctx.fillStyle = st.stale ? c.done : c.tx; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.lineJoin = 'round'; ctx.stroke();
+      if (st.art === 'geschaetzt') ctx.setLineDash([5, 4]);      // nur geschätzt: hohl und gestrichelt
+      else { ctx.fillStyle = st.art === 'ab' ? col : st.stale ? c.done : c.tx; ctx.fill(); }
+      ctx.lineWidth = 3; ctx.strokeStyle = st.art === 'geschaetzt' ? c.tx : col; ctx.lineJoin = 'round'; ctx.stroke();
       ctx.restore();
     }
 
@@ -408,6 +410,7 @@ function createMap(canvas, getColors) {
     setPosition(pos, heading, s) { st.pos = pos; st.heading = heading; st.s = s; scheduleDraw(); },
     setFocus(i) { if (st.focus !== i) { st.focus = i; scheduleDraw(); } },
     setStale(v) { if (st.stale !== v) { st.stale = v; scheduleDraw(); } },
+    setArt(a) { if (st.art !== a) { st.art = a; scheduleDraw(); } },
     zoomIn() { zoomStep(-1); },
     zoomOut() { zoomStep(1); },
     showAll() {

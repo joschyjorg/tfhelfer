@@ -2,7 +2,7 @@
 // Simulation der Fahrt. Sie kennt nur die Route und ruft onPosition(lat, lon) auf,
 // genau so, wie später das GPS es tun wird.
 function createSim(getRoute, onPosition, onEnd) {
-  const sim = { playing: false, s: 0, speedKmh: 80, factor: 30, offset: 0, last: null };
+  const sim = { playing: false, s: 0, speedKmh: 80, factor: 30, offset: 0, last: null, tunnel: false };   // tunnel: fährt weiter, sendet aber keine Position
 
   sim.emit = function () {
     const r = getRoute();
@@ -21,10 +21,10 @@ function createSim(getRoute, onPosition, onEnd) {
     if (!sim.playing || !r) return false;
     sim.s += sim.speedKmh / 3.6 * sim.factor * dt;
     if (sim.s >= r.total) { sim.s = r.total; sim.playing = false; if (onEnd) onEnd(); }
-    sim.emit();
+    if (!sim.tunnel) sim.emit();
     return true;
   };
 
-  sim.reset = function () { sim.s = 0; sim.playing = false; sim.last = null; };
+  sim.reset = function () { sim.s = 0; sim.playing = false; sim.last = null; sim.tunnel = false; };
   return sim;
 }

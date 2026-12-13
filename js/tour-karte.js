@@ -78,6 +78,10 @@ const TourKarte = (() => {
       hauptNr = hauptNummern(daten);
       st.manuell = new Set();
       st.vorschau = [];
+      st.route = null;      // alte Kantennummern gelten nicht mehr
+      st.punkte = [];
+      st.aktiv = -1;
+      aufnahme = null;
       kachelVon = new Map();
       fein = new Map();
       Object.entries(daten.tour_kacheln).forEach(([name, t]) => t.k.forEach(([i]) => kachelVon.set(i, name)));
@@ -146,6 +150,7 @@ const TourKarte = (() => {
       const k = st.s / aufnahme.s;
       ctx.drawImage(bildPuffer, st.w / 2 * (1 - k) + (aufnahme.cx - st.cx) * st.s, st.h / 2 * (1 - k) + (aufnahme.cy - st.cy) * st.s, st.w * k, st.h * k);
       massstab(c);
+      if (optionen.gezeichnet) optionen.gezeichnet();
       schnellZeiten.push(performance.now() - t0);
       if (schnellZeiten.length > 200) schnellZeiten.shift();
     }
@@ -320,7 +325,7 @@ const TourKarte = (() => {
 
       const platz = platzSammler();
       // reservierte Ecken: Lücken-Tasten links oben, Zoomtasten rechts oben, Quellenangabe rechts unten, Maßstab links unten
-      platz.belege([0, 0, st.luecken ? 190 : 110, 58]);
+      platz.belege([0, 0, st.luecken ? 190 : optionen.kopf || 110, 58]);
       platz.belege([st.w - 66, 0, st.w, 180]);
       platz.belege([st.w - 220, st.h - 24, st.w, st.h]);
       platz.belege([0, st.h - 40, 140, st.h]);
@@ -502,6 +507,7 @@ const TourKarte = (() => {
       puffer.drawImage(canvas, 0, 0);
       aufnahme = { cx: st.cx, cy: st.cy, s: st.s, w: st.w, h: st.h };
       massstab(c);
+      if (optionen.gezeichnet) optionen.gezeichnet();
       zuletztVoll = performance.now();
       vollDauer = zuletztVoll - t0;
       letzteZeiten.push(vollDauer);
@@ -624,7 +630,7 @@ const TourKarte = (() => {
       st.dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(w * st.dpr);
       canvas.height = Math.round(h * st.dpr);
-      if (erstmals && st.daten) { erstmals = false; deutschland(); }
+      if (erstmals && st.daten) { erstmals = false; if (optionen.anfang) setTimeout(optionen.anfang, 0); else deutschland(); }
       st.s = klemmen(st.s);
       zeichnen();
     }
@@ -642,6 +648,9 @@ const TourKarte = (() => {
       treffer,
       zustand: () => ({ luecken: st.luecken, vorschau: st.vorschau.slice(), manuell: [...st.manuell] }),
       zoom, schieben, deutschland, zeigeStation, zeigeKanten, neu: anfordern,
+      // für die Fahrtansicht des Hauptbildschirms: Lage auf dem Schirm, Mitte setzen ("Folgen")
+      bildLL: (lat, lon) => bild(lon * KX, -lat),
+      zentriere(lat, lon, jeKm) { st.cx = lon * KX; st.cy = -lat; if (jeKm) st.s = klemmen(jeKm * KM); anfordern(); },
       // für Prüfungen
       jetzt: zeichnen,
       ansicht: () => ({ s: st.s, cx: st.cx, cy: st.cy, w: st.w, h: st.h, pxJeKm: pxJeKm() }),

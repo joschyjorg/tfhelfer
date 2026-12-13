@@ -4,6 +4,10 @@
   --bg:#eef1f5;--panel:#fff;--tx:#0a0f16;--mut:#44505f;--route:#0b63ce;--done:#8c97a6;
   --bd:#aab4c1;--chip:#e3e8ef;--mapbg:#f8fafc;--warnbg:#b00020;--warntx:#fff;--focus:#0b63ce
 }
+/* Netzkarte (Hauptbildschirm und "Tour planen") */
+:root{--netz:#8d99a8;--dunkel:0}
+@media (prefers-color-scheme:dark){ :root:not([data-theme="hell"]){--netz:#556274;--dunkel:1} }
+:root[data-theme="dunkel"]{--netz:#556274;--dunkel:1}
 :root[data-fs="klein"]{--fs:.85}
 :root[data-fs="gross"]{--fs:1.25}
 @media (prefers-color-scheme:dark){
@@ -53,6 +57,27 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,3fr) minmax
 .mapctl{position:absolute;left:8px;top:8px}
 .mapctl button{width:44px;min-height:44px;height:44px;font-size:24px;font-weight:700;line-height:1;padding:0}
 .mapclose,.mapopenbtn{display:none}
+#netz{touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.mapwrap canvas.netzpos{position:absolute;left:0;top:0;pointer-events:none}
+.netzquelle{position:absolute;right:0;bottom:0;margin:0;padding:1px 6px;font-size:12px;color:var(--mut);background:var(--mapbg);pointer-events:none}
+/* Umschalter Karte / Linie */
+.mapart{position:absolute;left:60px;top:8px;display:flex}
+.mapart button{min-height:44px;height:44px;padding:0 12px;border-radius:0;font-size:16px}
+.mapart button:first-child{border-radius:10px 0 0 10px}
+.mapart button:last-child{border-radius:0 10px 10px 0;margin-left:-2px}
+.streckejetzt{font-weight:800;font-size:1.1em;line-height:1.2;overflow-wrap:anywhere}
+@media (orientation:portrait){ .streckejetzt{text-align:center} }
+/* Meldung zur Abweichung: deutlich, aber kein Fenster */
+.abw{border-color:var(--warnbg);border-width:3px;padding:4px 8px}
+.abwtext{font-weight:800;overflow-wrap:anywhere;line-height:1.2}
+.abwtext:empty{display:none}
+.abw .btnrow{margin-top:4px;gap:6px}
+.abw .btnrow button{min-height:44px;padding:0 10px}
+/* "Tour planen" über dem Hauptbildschirm */
+.planer{max-width:100vw;border:0}
+.planinhalt{flex:1 1 auto;min-height:0;display:flex}
+.planinhalt iframe{flex:1;width:100%;height:100%;border:0;background:var(--bg)}
+.planzeile{margin-top:8px}
 
 .side{min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:5px;font-size:calc(16px * var(--fs));
   container-type:inline-size}
@@ -274,6 +299,16 @@ dialog h2{margin:0 0 10px;font-size:1.5em}
   .zsedit{min-height:36px}
   /* Platz sparen: ohne Überschrift, der Knopf ✎ steht rechts neben den Anzeigen */
   .details{position:relative}
+  /* die Streckennummer steht oben, damit sie ohne Rollen sichtbar ist */
+  .box.next > .streckejetzt{order:-1;font-size:.88em;line-height:1.1;text-align:left}
+  .box.next > .details{min-height:2.6em}
+  html[data-fs="gross"] .box.next > .details{min-height:1.6em}
+  html[data-fs="gross"] .box.next > .streckejetzt{font-size:.75em}
+  /* Meldung zur Abweichung: klein halten, dafür entfällt solange "Entfernung bis Ziel" */
+  .abw{padding:2px 6px}
+  .abwtext{font-size:13px}
+  .abw .btnrow{margin-top:2px}
+  .side:has(> #abweichung:not(.hide)) > .goal{display:none}
   .zskopf:has(> .zstitel:not(.zsleer)){position:absolute;right:0;top:1px}
   .zskopf:has(> .zstitel:not(.zsleer)) > .zstitel{display:none}
   .zskopf:has(> .zstitel:not(.zsleer)) ~ .zsliste{padding-right:52px}

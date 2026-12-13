@@ -473,4 +473,19 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('../sw.js').catch(() => { /* ohne Offline-Cache weiterarbeiten */ }); });
 }
 
+// ---------- Im Hauptbildschirm geöffnet (?ein=1): die Tour lässt sich direkt fahren ----------
+if (/[?&]ein=1\b/.test(location.search) && window.parent !== window) {
+  document.body.classList.add('eingebettet');
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.id = 'tfahren';
+  b.className = 'primary';
+  b.textContent = 'Diese Route fahren';
+  b.onclick = () => {
+    if (seite.punkte.length < 2) { $('tfehler').textContent = 'Bitte mindestens Start und Ziel wählen.'; return; }
+    window.parent.Fahrt.uebernehmen(seite.punkte.map(i => TourKorrektur.stelle(seite.basis, i)), seite.meiden);
+  };
+  $('tkoerper').prepend(b);
+}
+
 window.tfTourSeite = { seite, karte, punkteAendern, abschnittWaehlen, popAuf, panelOffen };
