@@ -140,12 +140,22 @@ const FahrtNetz = (() => {
       const l = linieIn(x);
       if (!k) { pts.push(l[0]); station(von(x), 0); }
       ab.push(cum[cum.length - 1]);
-      // die Linien enden am Rand der Bahnhöfe; das Stück dazwischen wird gerade verbunden (deshalb etwas länger als in der Liste)
-      for (let j = k ? 0 : 1; j < l.length; j++) {
-        const weit = Geo.dist(pts[pts.length - 1], l[j]);
-        if (weit < 0.5) continue;
+      // Die Linien enden am Gleispunkt der Betriebsstelle; das Stück bis zum Anfang des nächsten Abschnitts wird gerade verbunden
+      const dazu = p => {
+        const weit = Geo.dist(pts[pts.length - 1], p);
+        if (weit < 0.5) return;
         cum.push(cum[cum.length - 1] + weit);
-        pts.push(l[j]);
+        pts.push(p);
+      };
+      if (k) dazu(l[0]);
+      const anfang = cum.length - 1;
+      for (let j = 1; j < l.length; j++) dazu(l[j]);
+      // Meter innerhalb des Abschnitts so strecken, dass seine Länge genau die aus "Tour planen" ist
+      // (die vereinfachte Linie ist minimal kürzer; die Punkte selbst bleiben, wo sie sind)
+      const gezeichnet = cum[cum.length - 1] - cum[anfang];
+      if (gezeichnet > 0) {
+        const f = kante(x >> 1)[2] * 1000 / gezeichnet;
+        for (let j = anfang + 1; j < cum.length; j++) cum[j] = cum[anfang] + (cum[j] - cum[anfang]) * f;
       }
       station(nach(x), pts.length - 1);
     });

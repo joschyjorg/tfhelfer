@@ -92,7 +92,74 @@ const TourNetz = (() => {
     return { kanten: alle };
   }
 
-  const km = (g, kanten) => kanten.reduce((s, d) => s + g.daten.tour_kanten[d >> 1][2], 0);
+  const km = (g, kanten) => kanten.reduce((s, d) => s + g.daten.tour_kanten[d >> 1][2], 0);    // nur die Abschnitte, für die Wahl des Wegs
+
+  // ---------- Länge eines Wegs ----------
+  // Ein Abschnitt reicht vom Gleispunkt der einen Betriebsstelle bis zum Gleispunkt der nächsten. Das Stück, das
+  // man innerhalb der Betriebsstelle bis zum Anfang des nächsten Abschnitts fährt, steckt in keiner Abschnittslänge.
+  // Es wird hier als gerade Verbindung der beiden Linienenden dazugerechnet (nur Kilometer, die Wegwahl bleibt).
+  const endenCache = new WeakMap();      // tour_linien -> Map Kante -> [erster Punkt, letzter Punkt]
+  function enden(g, i) {
+    const linien = g.daten.tour_linien;
+    if (!linien || !linien[i]) return null;
+    let m = endenCache.get(linien);
+    if (!m) { m = new Map(); endenCache.set(linien, m); }
+    let e = m.get(i);
+    if (e === undefined) {
+      const s = linien[i];
+      let j = 0, lat = 0, lon = 0, erst = null;
+      const zahl = () => {
+        let wert = 0, schub = 0, b;
+        do { b = s.charCodeAt(j++) - 63; wert |= (b & 31) << schub; schub += 5; } while (b >= 32);
+        return wert & 1 ? ~(wert >> 1) : wert >> 1;
+      };
+      while (j < s.length) { lat += zahl(); lon += zahl(); if (!erst) erst = [lat / 1e5, lon / 1e5]; }
+      e = erst ? [erst, [lat / 1e5, lon / 1e5]] : null;
+      m.set(i, e);
+    }
+    return e;
+  }
+  // km zwischen dem Ende des gerichteten Abschnitts d1 und dem Anfang von d2
+  function luecke(g, d1, d2) {
+    const a = enden(g, d1 >> 1), b = enden(g, d2 >> 1);
+    return a && b ? Geo.dist(a[d1 & 1 ? 0 : 1], b[d2 & 1 ? 1 : 0]) / 1000 : 0;
+  }
+  // Länge je Abschnitt eines Wegs: eigene Länge und je die Hälfte der Stücke in den Betriebsstellen davor und danach
+  function teillaengen(g, kanten) {
+    const out = kanten.map(d => g.daten.tour_kanten[d >> 1][2]);
+    for (let i = 1; i < kanten.length; i++) {
+      const halb = luecke(g, kanten[i - 1], kanten[i]) / 2;
+      out[i - 1] += halb;
+      out[i] += halb;
+    }
+    return out;
+  }
+  const laenge = (g, kanten) => teillaengen(g, kanten).reduce((s, x) => s + x, 0);
+
+  // Kilometer der Zeilen auf die volle Länge setzen. Gerundet wird fortlaufend auf 0,1 km, damit die
+  // angezeigten Zeilen zusammen genau die angezeigte Gesamtlänge ergeben.
+  function messen(g, liste) {
+    const teile = teillaengen(g, liste.reduce((a, r) => a.concat(r.kanten), []));
+    let pos = 0, bisher = 0, gerundet = 0;
+    liste.forEach(r => {
+      bisher += teile.slice(pos, pos + r.kanten.length).reduce((s, x) => s + x, 0);
+      const bis = Math.round(bisher * 10) / 10;
+      r.km = Math.round((bis - gerundet) * 10) / 10;
+      gerundet = bis;
+      pos += r.kanten.length;
+    });
+    auchMessen(g, liste);
+    return liste;
+  }
+  // Kilometer der "auch"-Stücke (nur Anzeige; welche genannt werden, ändert sich nicht)
+  function auchMessen(g, liste) {
+    const teile = teillaengen(g, liste.reduce((a, r) => a.concat(r.kanten), []));
+    let pos = 0;
+    liste.forEach(r => {
+      (r.auch || []).forEach(a => { a.km = teile.slice(pos + a.ab, pos + a.ab + a.n).reduce((s, x) => s + x, 0); });
+      pos += r.kanten.length;
+    });
+  }
 
   // Weg in Zeilen "Strecke N: A → B" zerlegen. Trägt ein Abschnitt mehrere Nummern, gilt die, die am längsten weiterläuft
   // (bei Gleichstand die bisherige, dann die längere Strecke). Ohne Nummer: nr < 0, nichts wird erfunden:
@@ -105,15 +172,17 @@ const TourNetz = (() => {
       const a = lage(von(g, kanten[0])), b = lage(nach(g, kanten[kanten.length - 1]));
       if (a && b && (a[2] > b[2] || (a[2] === b[2] && a[3] > b[3]))) {
         const zurueck = kanten.slice().reverse().map(d => d ^ 1);
-        return zerlegen(g, zurueck).reverse().map(r => {
+        const gedreht = messen(g, zerlegen(g, zurueck)).reverse().map(r => {
           const k = r.kanten.slice().reverse().map(d => d ^ 1);
           const z = Object.assign({}, r, { von: r.nach, nach: r.von, kanten: k });
           z.auch = nebenher(g, z);
           return z;
         });
+        auchMessen(g, gedreht);
+        return gedreht;
       }
     }
-    return zerlegen(g, kanten);
+    return messen(g, zerlegen(g, kanten));
   }
 
   function zerlegen(g, kanten) {
@@ -185,7 +254,7 @@ const TourNetz = (() => {
       let luecke = [];
       const fertig = () => {
         if (lauf.length && (km(g, lauf) >= TOUR_AUCH_KM || lauf.length === zeile.kanten.length)) {
-          out.push({ nr: x, von: von(g, lauf[0]), nach: nach(g, lauf[lauf.length - 1]), km: km(g, lauf), ganz: lauf.length === zeile.kanten.length, ab: zeile.kanten.indexOf(lauf[0]) });
+          out.push({ nr: x, von: von(g, lauf[0]), nach: nach(g, lauf[lauf.length - 1]), km: km(g, lauf), ganz: lauf.length === zeile.kanten.length, ab: zeile.kanten.indexOf(lauf[0]), n: lauf.length });
         }
         lauf = [];
         luecke = [];
@@ -211,5 +280,5 @@ const TourNetz = (() => {
     return km(g, fremd) > 8 && km(g, zweit.kanten) < km(g, kanten) * 1.25 + 5;
   }
 
-  return { bauen, weg, zeilen, andereWege, km, OHNE, OHNE_REGION };
+  return { bauen, weg, zeilen, andereWege, km, laenge, luecke, OHNE, OHNE_REGION };
 })();

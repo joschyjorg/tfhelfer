@@ -191,7 +191,7 @@ function rechnen() {
   seite.rechenzeit = performance.now() - t0;
   seite.zeilen = zeilen;
   seite.kanten = w.kanten;
-  const gesamt = TourNetz.km(g, w.kanten);
+  const gesamt = TourNetz.laenge(g, w.kanten);
   const liste = el('ol', 'tourlist');
   const auchText = a => 'auch: ' + nebenName(a.nr) + (a.ganz ? '' : ': ' + name(a.von) + ' → ' + name(a.nach) + ' (' + zahl(a.km) + ')');
   const kopfText = r => zeilenKopf(r.nr) + (r.art === 'vorschlag' ? ', Vorschlag' : '');

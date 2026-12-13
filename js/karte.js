@@ -158,7 +158,9 @@ const Karte = (() => {
   $('zall').addEventListener('click', () => { if (sichtbar()) zeigeAlles(); });
   map.onViewChange = knopf;
   // Hell/Dunkel: die Netzkarte liest ihre Farben beim Zeichnen
-  new MutationObserver(() => { if (tk) { tk.neu(); positionMalen(); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  const neuMalen = () => { if (tk) { tk.neu(); positionMalen(); } };
+  new MutationObserver(neuMalen).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', neuMalen);     // "Automatisch"
 
   return {
     daten, route, position, setZustand, folgen, hintergrund, setArt,
